@@ -7,6 +7,7 @@ These rules apply to any agent working in this repository.
 - Never delete, move, or rewrite `.git/`. The history is the project's memory.
 - Never commit generated artifacts: `build*/`, `frontend/dist/`, `frontend/node_modules/`, `*.o`, `*.a`, journals, test fixtures. Keep `.gitignore` authoritative.
 - Commit each logical feature, edit, or fix separately with a descriptive message. Do not batch unrelated changes.
+- Every commit message MUST start with a conventional prefix: `feat:`, `fix:`, `docs:`, `chore:`, `refactor:`, `test:`, `build:`, or `perf:`. This is a permanent project rule.
 - Do not overwrite `.workbuddy/` memory files; append where required.
 
 ## Architecture invariants
