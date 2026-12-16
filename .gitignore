@@ -7,3 +7,8 @@ test_*.ini
 .workbuddy/
 frontend/node_modules/
 frontend/dist/
+cmake-build-*/
+build-*/
+*.log
+.DS_Store
+frontend/.vite/
