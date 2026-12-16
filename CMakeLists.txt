@@ -15,6 +15,9 @@ set(HIK_EXTRA_LIBS "" CACHE STRING "Extra libraries required by the MVS SDK")
 option(EDGE_WITH_PG "Build the PostgreSQL journal backend" OFF)
 set(PG_ROOT "" CACHE PATH "Root of the libpq installation")
 set(PG_EXTRA_LIBS "" CACHE STRING "Extra libraries required by libpq")
+option(EDGE_WITH_MODBUS "Build the Modbus TCP PLC backend" OFF)
+set(MODBUS_ROOT "" CACHE PATH "Root of the libmodbus installation")
+set(MODBUS_EXTRA_LIBS "" CACHE STRING "Extra libraries required by libmodbus")
 
 file(GLOB_RECURSE EDGE_CORE_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/edge/*.cpp")
 
@@ -48,6 +51,19 @@ else()
     list(REMOVE_ITEM EDGE_CORE_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/edge/PgJournalBackend.cpp")
 endif()
 
+if(EDGE_WITH_MODBUS)
+    list(REMOVE_ITEM EDGE_CORE_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/edge/ModbusPlcStub.cpp")
+    find_path(MODBUS_INCLUDE_DIR modbus.h
+        HINTS "${MODBUS_ROOT}/include" "/opt/homebrew/include" "/usr/local/include" "/usr/include")
+    find_library(MODBUS_LIBRARY NAMES modbus
+        HINTS "${MODBUS_ROOT}/lib" "/opt/homebrew/lib" "/usr/local/lib" "/usr/lib")
+    if(NOT MODBUS_INCLUDE_DIR OR NOT MODBUS_LIBRARY)
+        message(FATAL_ERROR "libmodbus not found. Set MODBUS_ROOT to the libmodbus installation root.")
+    endif()
+else()
+    list(REMOVE_ITEM EDGE_CORE_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/edge/ModbusPlc.cpp")
+endif()
+
 if(EDGE_WITH_PADDLE)
     list(REMOVE_ITEM EDGE_CORE_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/edge/PaddleBackendStub.cpp")
     find_path(PADDLE_INFERENCE_INCLUDE_DIR paddle_inference_api.h
@@ -71,6 +87,14 @@ if(EDGE_WITH_PG)
     target_link_libraries(edge_core PUBLIC "${PG_LIBRARY}")
     if(PG_EXTRA_LIBS)
         target_link_libraries(edge_core PUBLIC ${PG_EXTRA_LIBS})
+    endif()
+endif()
+
+if(EDGE_WITH_MODBUS)
+    target_include_directories(edge_core PRIVATE "${MODBUS_INCLUDE_DIR}")
+    target_link_libraries(edge_core PUBLIC "${MODBUS_LIBRARY}")
+    if(MODBUS_EXTRA_LIBS)
+        target_link_libraries(edge_core PUBLIC ${MODBUS_EXTRA_LIBS})
     endif()
 endif()
 

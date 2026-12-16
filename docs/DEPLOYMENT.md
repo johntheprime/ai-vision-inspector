@@ -36,12 +36,33 @@ Why this model: 5 MP global shutter keeps small contaminants visible when tiled,
 
 SDK integration uses the MVS C API: `MV_CC_Initialize`, `MV_CC_EnumDevices`, `MV_CC_CreateHandle`, `MV_CC_OpenDevice`, `MV_CC_SetEnumValue`, `MV_CC_StartGrabbing`, `MV_CC_GetImageBuffer`, `MV_CC_FreeImageBuffer`. Set TriggerMode and ExposureTime in the backend, and save TriggerSource/strobe wiring from MVS into the camera.
 
+## Modbus TCP PLC
+
+Enable with `-DEDGE_WITH_MODBUS=ON -DMODBUS_ROOT=/path/to/libmodbus`, then configure:
+
+```ini
+[plc]
+backend=modbus
+host=192.168.10.20
+port=502
+unit_id=1
+register_base=0
+decision_timeout_ms=500
+response_timeout_ms=100
+retries=1
+heartbeat_interval_ms=500
+stale_timeout_ms=2000
+```
+
+The decision block occupies ten 16-bit holding registers starting at `register_base` (40001 = 0): sequence hi/lo, decision, confidence, model version, timestamp hi/lo, heartbeat toggle, FNV-1a checksum, acknowledge. The edge node clears the acknowledge register on publish and polls it until the PLC sets a non-zero value within `decision_timeout_ms`. Missing acknowledgement is treated as a rejected write: UNKNOWN → reject plus retry. `configs/edge_node.production.ini` combines this with the real camera, Paddle and PostgreSQL backends.
+
 ## Build
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
   -DEDGE_WITH_HIK=ON -DHIK_ROOT=/path/to/MVS \
   -DEDGE_WITH_PADDLE=ON -DPADDLE_ROOT=/path/to/paddle_inference \
+  -DEDGE_WITH_MODBUS=ON -DMODBUS_ROOT=/path/to/libmodbus \
   -DEDGE_WITH_PG=ON
 cmake --build build -j4
 ctest --test-dir build --output-on-failure

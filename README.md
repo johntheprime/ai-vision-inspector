@@ -38,10 +38,13 @@ The simulator injects deterministic contamination and surface-flaw frames, so PA
 cmake -S . -B build \
   -DEDGE_WITH_HIK=ON -DHIK_ROOT=/path/to/MVS \
   -DEDGE_WITH_PADDLE=ON -DPADDLE_ROOT=/path/to/paddle_inference \
+  -DEDGE_WITH_MODBUS=ON -DMODBUS_ROOT=/path/to/libmodbus \
   -DEDGE_WITH_PG=ON
 ```
 
-Set `camera.backend=hik`, `inference.backend=paddle`, `database.backend=postgres` in the config. Each backend is selected by configuration and throws a clear error if it was not compiled in.
+Set `camera.backend=hik`, `inference.backend=paddle`, `plc.backend=modbus`, `database.backend=postgres` in the config. `configs/edge_node.production.ini` is the all-real-backend example. Each backend is selected by configuration and throws a clear error if it was not compiled in.
+
+The Modbus PLC contract is a ten-register decision block at `plc.register_base`: sequence, decision, confidence, model version, timestamp, heartbeat, checksum and an acknowledge register that the edge node clears before publishing and polls until the PLC sets it. A write without acknowledgement becomes UNKNOWN → reject, never a silent PASS.
 
 Model contract: `model.pdmodel` + `model.pdiparams`, input `[batch,1,H,W]` normalised to 0–1, output `[batch,3]` = contamination / flaw / anomaly.
 

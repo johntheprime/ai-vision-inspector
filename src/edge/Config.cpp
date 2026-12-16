@@ -136,7 +136,10 @@ bool EdgeConfig::loadFile(const std::string& path, std::string& error) {
         else if (qualified == "plc.host") plc.host = value;
         else if (qualified == "plc.port") { std::uint32_t port = 0; if (!parseUInt(value, port, error, qualified)) return false; plc.port = static_cast<std::uint16_t>(port); }
         else if (qualified == "plc.unit_id") { std::uint32_t unit = 0; if (!parseUInt(value, unit, error, qualified)) return false; plc.unit_id = static_cast<std::uint16_t>(unit); }
+        else if (qualified == "plc.register_base") { std::uint32_t base = 0; if (!parseUInt(value, base, error, qualified)) return false; plc.register_base = static_cast<std::uint16_t>(base); }
         else if (qualified == "plc.decision_timeout_ms") { if (!parseUInt(value, plc.decision_timeout_ms, error, qualified)) return false; }
+        else if (qualified == "plc.response_timeout_ms") { if (!parseUInt(value, plc.response_timeout_ms, error, qualified)) return false; }
+        else if (qualified == "plc.retries") { if (!parseUInt(value, plc.retries, error, qualified)) return false; }
         else if (qualified == "plc.heartbeat_interval_ms") { if (!parseUInt(value, plc.heartbeat_interval_ms, error, qualified)) return false; }
         else if (qualified == "plc.stale_timeout_ms") { if (!parseUInt(value, plc.stale_timeout_ms, error, qualified)) return false; }
         else if (qualified == "preprocess.tile_size") { if (!parseUInt(value, preprocess.tile_size, error, qualified)) return false; }

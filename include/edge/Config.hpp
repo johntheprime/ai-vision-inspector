@@ -37,7 +37,10 @@ struct EdgeConfig {
         std::string host{"127.0.0.1"};
         std::uint16_t port{502};
         std::uint16_t unit_id{1};
+        std::uint16_t register_base{0};
         std::uint32_t decision_timeout_ms{500};
+        std::uint32_t response_timeout_ms{100};
+        std::uint32_t retries{1};
         std::uint32_t heartbeat_interval_ms{500};
         std::uint32_t stale_timeout_ms{2000};
     } plc;

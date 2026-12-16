@@ -139,12 +139,13 @@ void Pipeline::processOne() {
     }
 
     auto plc_result = plc_.write(result, options_.decision_timeout_ms);
-    if (!plc_result.accepted && options_.fail_closed) {
-        EDGE_LOG_ERROR("PLC write rejected for unit " << result.sequence << ": " << plc_result.note);
-        result = makeUnknown(*image, "PLC write rejected; fail-closed");
+    if ((!plc_result.accepted || !plc_result.acknowledged) && options_.fail_closed) {
+        EDGE_LOG_ERROR("PLC rejected or failed to acknowledge unit "
+                       << result.sequence << ": " << plc_result.note);
+        result = makeUnknown(*image, "PLC write rejected or unacknowledged; fail-closed");
         plc_result = plc_.write(result, options_.decision_timeout_ms);
     }
-    result.published_to_plc = plc_result.accepted;
+    result.published_to_plc = plc_result.accepted && plc_result.acknowledged;
     emit(result);
 }
 

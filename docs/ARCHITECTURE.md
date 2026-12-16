@@ -174,18 +174,22 @@ Approximately 3× headroom absorbs GPU contention, network upload, and future mo
 
 **Ownership:** Controls team owns safety interlocks, reject timing, and ejector actuation. Vision provides a tagged recommendation and health state. This is non-negotiable in the architecture.
 
-**Register block (sketch, to be confirmed with PLC make/model):**
+**Register block (implemented by `ModbusPlc`; confirm the base address with the PLC make/model):**
 
-| Register | Type | Meaning |
+| Field | Type | 16-bit holding registers, offset from `plc.register_base` |
 |---|---|---|
-| 40001 | uint32 | `sequence_id` from the trigger sensor |
-| 40002 | uint16 | Decision: 0 PASS, 1 FAIL, 2 UNKNOWN/FAULT |
-| 40003 | uint16 | Confidence, scaled 0–10000 |
-| 40004 | uint16 | Model version ID |
-| 40005 | uint32 | Vision timestamp (epoch ms) |
-| 40006 | uint16 | Heartbeat toggle |
-| 40007 | uint16 | Decision checksum / sequence continuity |
-| 40008 | uint16 | Acknowledge from PLC |
+| `sequence_id` | uint32 | 0–1 (high word first) |
+| Decision | uint16 | 2 — 0 PASS, 1 FAIL, 2 UNKNOWN/FAULT |
+| Confidence | uint16 | 3 — scaled 0–10000 |
+| Model version | uint16 | 4 — low 16 bits |
+| Vision timestamp | uint32 | 5–6 — epoch milliseconds, high word first |
+| Heartbeat toggle | uint16 | 7 |
+| Decision checksum | uint16 | 8 — FNV-1a over sequence, decision, confidence, version, timestamp, heartbeat; non-zero |
+| Acknowledge | uint16 | 9 — cleared to 0 by the edge node, set non-zero by the PLC |
+
+A 32-bit field spans two holding registers, so the block occupies offsets 0–9 (40001–40010 in conventional notation). `plc.register_base` is the Modbus protocol address of the first register; leave it at 0 when the PLC maps 40001 to address 0.
+
+**Ack handshake:** the edge node writes all ten registers with offset 9 cleared, then polls offset 9 until the PLC writes a non-zero value or `decision_timeout_ms` expires. A write without acknowledgement is treated exactly like a rejected write: fail-closed UNKNOWN plus a retry. There is no silent pass on a missing ack.
 
 **Timing rules**
 
@@ -207,7 +211,7 @@ Language/runtime: C++17 for all edge services (matches repository intent and the
 | `inference/` | Paddle Inference session, TensorRT engine, warmup, patch scoring |
 | `aggregation/` | Anomaly gate, thresholding, top-K retention, unit decision |
 | `decision/` | Ordered queue keyed by `sequence_id`, deadline enforcement |
-| `plc/` | Modbus TCP client, register map, ack, watchdog, fail-closed |
+| `plc/` | libmodbus TCP client, ten-register decision block, ack polling, heartbeat, watchdog, fail-closed |
 | `journal/` | Append-only decision log, local image ring buffer, retention |
 | `uplink/` | gRPC client, async upload with backpressure and retry |
 | `hmi/` | Local operator view, review queue, e-signed overrides |

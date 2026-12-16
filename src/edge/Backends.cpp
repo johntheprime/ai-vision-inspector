@@ -3,6 +3,7 @@
 #include "FileJournal.hpp"
 #include "HikCamera.hpp"
 #include "LoggingUplink.hpp"
+#include "ModbusPlc.hpp"
 #include "PaddleBackend.hpp"
 #include "PgJournal.hpp"
 #include "SimCamera.hpp"
@@ -38,6 +39,17 @@ std::unique_ptr<IInference> makeInference(const EdgeConfig::Inference& config) {
 }
 
 std::unique_ptr<IPlc> makePlc(const EdgeConfig::Plc& config) {
+    if (config.backend == "modbus" || config.backend == "modbus_tcp") {
+        ModbusPlcConfig modbus;
+        modbus.host = config.host;
+        modbus.port = config.port;
+        modbus.unit_id = config.unit_id;
+        modbus.register_base = config.register_base;
+        modbus.decision_timeout_ms = config.decision_timeout_ms;
+        modbus.response_timeout_ms = config.response_timeout_ms;
+        modbus.retries = config.retries;
+        return makeModbusPlc(modbus);
+    }
     if (config.backend == "sim") {
         return std::make_unique<SimPlc>(config.decision_timeout_ms);
     }

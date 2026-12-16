@@ -38,10 +38,13 @@ npm run build --prefix frontend
 cmake -S . -B build \
   -DEDGE_WITH_HIK=ON -DHIK_ROOT=/path/to/MVS \
   -DEDGE_WITH_PADDLE=ON -DPADDLE_ROOT=/path/to/paddle_inference \
+  -DEDGE_WITH_MODBUS=ON -DMODBUS_ROOT=/path/to/libmodbus \
   -DEDGE_WITH_PG=ON
 ```
 
-在配置中设置 `camera.backend=hik`、`inference.backend=paddle`、`database.backend=postgres`。每个后端均由配置选择；若编译时未包含该后端，会给出明确的错误信息。
+在配置中设置 `camera.backend=hik`、`inference.backend=paddle`、`plc.backend=modbus`、`database.backend=postgres`。`configs/edge_node.production.ini` 是全部使用真实后端的示例。每个后端均由配置选择；若编译时未包含该后端，会给出明确的错误信息。
+
+Modbus PLC 约定是从 `plc.register_base` 开始的十寄存器判定块：序列号、判定、置信度、模型版本、时间戳、心跳、校验和，以及应答寄存器——边缘节点发布前清零并轮询，直到 PLC 写入应答。未收到应答的写入转为 UNKNOWN → 剔除，绝不静默放行。
 
 模型约定：`model.pdmodel` + `model.pdiparams`，输入 `[batch,1,H,W]` 归一化到 0–1，输出 `[batch,3]` 依次为污染物 / 瑕疵 / 异常。
 

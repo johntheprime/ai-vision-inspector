@@ -17,6 +17,11 @@ int main() {
                << "[inference]\n"
                << "backend=sim\n"
                << "model_version=7\n"
+               << "[plc]\n"
+               << "backend=modbus\n"
+               << "register_base=100\n"
+               << "response_timeout_ms=75\n"
+               << "retries=3\n"
                << "[decision]\n"
                << "threshold_contamination=0.42\n"
                << "fail_closed=false\n"
@@ -31,6 +36,10 @@ int main() {
     EDGE_CHECK(config.camera.width == 800);
     EDGE_CHECK(config.camera.height == 600);
     EDGE_CHECK(config.inference.model_version == 7);
+    EDGE_CHECK(config.plc.backend == "modbus");
+    EDGE_CHECK(config.plc.register_base == 100);
+    EDGE_CHECK(config.plc.response_timeout_ms == 75);
+    EDGE_CHECK(config.plc.retries == 3);
     EDGE_CHECK(config.decision.thresholds.contamination == 0.42f);
     EDGE_CHECK(config.decision.fail_closed == false);
     EDGE_CHECK(config.runtime.run_seconds == 2);
