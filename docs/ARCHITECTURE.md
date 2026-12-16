@@ -51,6 +51,20 @@ This keeps the business intent ("never knowingly ship a contaminated unit") whil
 
 ## 3. System topology
 
+```mermaid
+flowchart LR
+    sensor[Photoelectric sensor] --> cam["Hikrobot MV-CS050-10GM"]
+    cam --> edge["edge_server C++17"]
+    edge --> plc["PLC over Modbus TCP"]
+    plc --> reject[Reject actuator]
+    edge --> pg[("PostgreSQL")]
+    edge --> nginx["nginx on LAN"]
+    nginx --> browser["Vue3 dashboard"]
+    registry[Central model registry] -.-> edge
+```
+
+The detailed edge-node view follows.
+
 ```
                          OT network (isolated VLAN)
  ┌──────────────────────────────────────────────────────────────────┐
@@ -262,11 +276,13 @@ edge-ai/
 ├── include/edge/                   # public headers: types, interfaces, modules, backends
 ├── src/edge/                       # implementations + simulator backends
 ├── apps/edge_inspector/main.cpp    # runnable edge node entrypoint
-├── tests/                          # CTest suite (preprocessor, aggregator, pipeline, config, journal)
-├── docs/                           # this document, PLC register map, model card, validation protocols
+├── tests/                          # CTest suite (preprocessor, aggregator, pipeline, config, journal, HTTP)
+├── frontend/                       # Vue3 + Vite dashboard, built into dist and served by nginx
+├── db/                             # PostgreSQL schema
+├── docs/                           # architecture, deployment, feature/bug templates
 ├── training/                       # PLANNED: PaddleClas dataset audit, train, export, evaluate
 ├── central/                        # PLANNED: registry, config, audit, archive, monitoring
-└── deploy/                         # PLANNED: Docker Compose / systemd / fleet config
+└── deploy/                         # nginx config and docker-compose for nginx + PostgreSQL
 ```
 
 Implemented so far: Phase 2 simulator-driven edge skeleton. The camera, inference, and PLC backends are interfaces with `sim` implementations selected by configuration; real Hikvision MVS, Paddle Inference C++, and libmodbus backends plug in behind the same interfaces. The simulated camera generates deterministic contamination and surface-flaw frames, so the full PASS/FAIL path is testable without hardware.

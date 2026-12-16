@@ -1,0 +1,67 @@
+# Deployment
+
+## Topology
+
+```mermaid
+flowchart LR
+    sensor[Photoelectric sensor] --> cam["Hikrobot MV-CS050-10GM"]
+    cam --> edge["edge_server C++17"]
+    edge --> plc["PLC over Modbus TCP"]
+    plc --> reject[Reject actuator]
+    edge --> pg[("PostgreSQL")]
+    edge --> nginx["nginx on LAN"]
+    nginx --> browser["Vue3 dashboard"]
+    registry[Central model registry] -.-> edge
+```
+
+## Camera selection
+
+Recommended model: **Hikrobot MV-CS050-10GM** (Hikvision robotic vision line, CS series, released in the 2019–2022 window).
+
+| Property | Value |
+|---|---|
+| Sensor | Sony IMX264, 2/3 inch CMOS, global shutter |
+| Resolution | 2448 x 2048, 3.45 um pixels |
+| Frame rate | 24.2 fps full resolution, higher with compression |
+| Interface | GigE Vision 2.0, GenICam, up to 100 m without relay |
+| I/O | 6-pin Hirose: isolated input Line0, isolated output Line1, bidirectional Line2 |
+| Power | 9–24 VDC or PoE, about 2.6 W at 12 VDC |
+| Lens | C-mount |
+| Environment | IP40, -30 to 60 C operating |
+| Software | Hikrobot MVS SDK (V5.x), Linux/Windows/macOS |
+
+Why this model: 5 MP global shutter keeps small contaminants visible when tiled, GigE fits the machine network, the isolated I/O supports hardware triggering and strobe, and the operating range suits an enclosed production-line cabinet. The mono variant avoids Bayer interpolation on low-contrast defects.
+
+SDK integration uses the MVS C API: `MV_CC_Initialize`, `MV_CC_EnumDevices`, `MV_CC_CreateHandle`, `MV_CC_OpenDevice`, `MV_CC_SetEnumValue`, `MV_CC_StartGrabbing`, `MV_CC_GetImageBuffer`, `MV_CC_FreeImageBuffer`. Set TriggerMode and ExposureTime in the backend, and save TriggerSource/strobe wiring from MVS into the camera.
+
+## Build
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+  -DEDGE_WITH_HIK=ON -DHIK_ROOT=/path/to/MVS \
+  -DEDGE_WITH_PADDLE=ON -DPADDLE_ROOT=/path/to/paddle_inference \
+  -DEDGE_WITH_PG=ON
+cmake --build build -j4
+ctest --test-dir build --output-on-failure
+
+npm install --prefix frontend
+npm run build --prefix frontend
+```
+
+## nginx
+
+Host install: copy `deploy/nginx/edge-inspector.conf` into `/etc/nginx/conf.d/`, adjust `root` to the absolute path of `frontend/dist`, and reload nginx. The backend listens on `127.0.0.1:8080` by default.
+
+Container install: `docker compose -f deploy/docker-compose.yml up -d`. nginx serves the built bundle and proxies `/api/` to the edge server on the host via `host.docker.internal`.
+
+## PostgreSQL
+
+The compose file starts PostgreSQL 16 and applies `db/schema.sql` on first init. To use it, set:
+
+```ini
+[database]
+backend=postgres
+conninfo=host=127.0.0.1 port=5432 dbname=edge_ai user=edge password=edge
+```
+
+Change the default password before production use. The API continues to read from the in-memory ring buffer; PostgreSQL is the durable audit record.

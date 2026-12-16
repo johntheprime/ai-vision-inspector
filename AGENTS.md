@@ -1,0 +1,26 @@
+# Agent instructions
+
+These rules apply to any agent working in this repository.
+
+## Repository safety
+
+- Never delete, move, or rewrite `.git/`. The history is the project's memory.
+- Never commit generated artifacts: `build*/`, `frontend/dist/`, `frontend/node_modules/`, `*.o`, `*.a`, journals, test fixtures. Keep `.gitignore` authoritative.
+- Commit each logical feature, edit, or fix separately with a descriptive message. Do not batch unrelated changes.
+- Do not overwrite `.workbuddy/` memory files; append where required.
+
+## Architecture invariants
+
+- Production inference is native C++ via Paddle Inference. Python is for training only.
+- `IInference`, `ICamera`, `IPlc`, `IJournal`, `IUplink` are the seams. Real SDK backends are compile-gated and selected by config; never call SDK headers directly from the pipeline.
+- Vision never actuates. The PLC owns safety interlocks and reject timing. Faults must produce `UNKNOWN`, never `PASS`.
+- The dashboard talks only to the HTTP API. nginx serves static assets and proxies `/api/`.
+- PostgreSQL is the persistent decision store when `database.backend=postgres`; the file journal remains the hardware-free fallback.
+
+## Change checklist
+
+1. Read `docs/ARCHITECTURE.md` before changing interfaces.
+2. Keep the default (no SDK) build green: `cmake -S . -B build && cmake --build build -j4`.
+3. Run `ctest --test-dir build --output-on-failure`.
+4. Update docs when behavior or contracts change.
+5. Commit only source, config, and docs; verify with `git status` that no artifacts are staged.
