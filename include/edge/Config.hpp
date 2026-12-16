@@ -59,6 +59,11 @@ struct EdgeConfig {
         std::string journal_path{"journal.jsonl"};
     } runtime;
 
+    struct Database {
+        std::string backend{"file"};
+        std::string conninfo{"host=127.0.0.1 port=5432 dbname=edge_ai user=edge password=edge"};
+    } database;
+
     struct Server {
         std::string host{"0.0.0.0"};
         std::uint16_t port{8080};

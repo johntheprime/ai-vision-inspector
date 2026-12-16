@@ -12,6 +12,9 @@ set(PADDLE_EXTRA_LIBS "" CACHE STRING "Extra libraries required by paddle_infere
 option(EDGE_WITH_HIK "Build the Hikvision MVS camera backend" OFF)
 set(HIK_ROOT "" CACHE PATH "Root of the Hikvision MVS SDK")
 set(HIK_EXTRA_LIBS "" CACHE STRING "Extra libraries required by the MVS SDK")
+option(EDGE_WITH_PG "Build the PostgreSQL journal backend" OFF)
+set(PG_ROOT "" CACHE PATH "Root of the libpq installation")
+set(PG_EXTRA_LIBS "" CACHE STRING "Extra libraries required by libpq")
 
 file(GLOB_RECURSE EDGE_CORE_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/edge/*.cpp")
 
@@ -28,6 +31,21 @@ if(EDGE_WITH_HIK)
     endif()
 else()
     list(REMOVE_ITEM EDGE_CORE_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/edge/HikCameraBackend.cpp")
+endif()
+
+if(EDGE_WITH_PG)
+    list(REMOVE_ITEM EDGE_CORE_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/edge/PgJournalStub.cpp")
+    find_path(PG_INCLUDE_DIR libpq-fe.h
+        HINTS "${PG_ROOT}/include" "/opt/homebrew/include/postgresql@17"
+              "/usr/local/include" "/usr/include/postgresql")
+    find_library(PG_LIBRARY NAMES pq
+        HINTS "${PG_ROOT}/lib" "/opt/homebrew/lib/postgresql@17"
+              "/usr/local/lib" "/usr/lib")
+    if(NOT PG_INCLUDE_DIR OR NOT PG_LIBRARY)
+        message(FATAL_ERROR "libpq not found. Set PG_ROOT to the PostgreSQL client library root.")
+    endif()
+else()
+    list(REMOVE_ITEM EDGE_CORE_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/edge/PgJournalBackend.cpp")
 endif()
 
 if(EDGE_WITH_PADDLE)
@@ -47,6 +65,14 @@ add_library(edge_core STATIC ${EDGE_CORE_SOURCES})
 target_include_directories(edge_core PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
     "${CMAKE_CURRENT_SOURCE_DIR}/include/edge")
+
+if(EDGE_WITH_PG)
+    target_include_directories(edge_core PRIVATE "${PG_INCLUDE_DIR}")
+    target_link_libraries(edge_core PUBLIC "${PG_LIBRARY}")
+    if(PG_EXTRA_LIBS)
+        target_link_libraries(edge_core PUBLIC ${PG_EXTRA_LIBS})
+    endif()
+endif()
 
 if(EDGE_WITH_HIK)
     target_include_directories(edge_core PRIVATE "${HIK_SDK_INCLUDE_DIR}")

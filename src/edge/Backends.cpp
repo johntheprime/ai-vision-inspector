@@ -4,6 +4,7 @@
 #include "HikCamera.hpp"
 #include "LoggingUplink.hpp"
 #include "PaddleBackend.hpp"
+#include "PgJournal.hpp"
 #include "SimCamera.hpp"
 #include "SimInference.hpp"
 #include "SimPlc.hpp"
@@ -43,8 +44,11 @@ std::unique_ptr<IPlc> makePlc(const EdgeConfig::Plc& config) {
     throw std::runtime_error("unknown PLC backend: " + config.backend);
 }
 
-std::unique_ptr<IJournal> makeJournal(const std::string& path) {
-    return std::make_unique<FileJournal>(path);
+std::unique_ptr<IJournal> makeJournal(const EdgeConfig& config) {
+    if (config.database.backend == "postgres" || config.database.backend == "pg") {
+        return makePgJournal(config.database.conninfo);
+    }
+    return std::make_unique<FileJournal>(config.runtime.journal_path);
 }
 
 std::unique_ptr<IUplink> makeUplink() {

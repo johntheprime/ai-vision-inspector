@@ -60,7 +60,7 @@ int main(int argc, char** argv) {
         auto camera = edge::makeCamera(config.camera);
         auto inference = edge::makeInference(config.inference);
         auto plc = edge::makePlc(config.plc);
-        auto journal = edge::makeJournal(config.runtime.journal_path);
+        auto journal = edge::makeJournal(config);
         auto uplink = edge::makeUplink();
 
         edge::Preprocessor preprocessor(config.preprocess.tile_size, config.preprocess.stride);

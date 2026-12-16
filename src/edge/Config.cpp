@@ -149,6 +149,8 @@ bool EdgeConfig::loadFile(const std::string& path, std::string& error) {
         else if (qualified == "runtime.max_pending") { if (!parseUInt(value, runtime.max_pending, error, qualified)) return false; }
         else if (qualified == "runtime.run_seconds") { if (!parseUInt(value, runtime.run_seconds, error, qualified)) return false; }
         else if (qualified == "runtime.journal_path") runtime.journal_path = value;
+        else if (qualified == "database.backend") database.backend = value;
+        else if (qualified == "database.conninfo") database.conninfo = value;
         else if (qualified == "server.host") server.host = value;
         else if (qualified == "server.port") { std::uint32_t port = 0; if (!parseUInt(value, port, error, qualified)) return false; server.port = static_cast<std::uint16_t>(port); }
         else if (qualified == "server.static_root") server.static_root = value;
