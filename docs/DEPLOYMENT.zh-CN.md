@@ -1,0 +1,81 @@
+# 部署
+
+English version: [DEPLOYMENT.md](DEPLOYMENT.md)
+
+## 拓扑
+
+```mermaid
+flowchart LR
+    sensor[光电传感器] --> cam["海康机器人 MV-CS050-10GM"]
+    cam --> edge["edge_server C++17"]
+    edge --> plc["PLC（Modbus TCP）"]
+    plc --> reject[剔除执行机构]
+    edge --> pg[("PostgreSQL")]
+    edge --> nginx["局域网 nginx"]
+    nginx --> browser["Vue3 看板"]
+    registry[中央模型注册中心] -.-> edge
+```
+
+## 相机选型
+
+推荐型号：**海康机器人 MV-CS050-10GM**（海康威视机器视觉线 CS 系列，发布于 2019–2022 年区间）。
+
+| 参数 | 数值 |
+|---|---|
+| 传感器 | 索尼 IMX264，2/3 英寸 CMOS，全局快门 |
+| 分辨率 | 2448 × 2048，像元 3.45 μm |
+| 帧率 | 全分辨率 24.2 fps，压缩模式下更高 |
+| 接口 | GigE Vision 2.0、GenICam，无需中继可达 100 m |
+| I/O | 6 针 Hirose：隔离输入 Line0、隔离输出 Line1、双向 Line2 |
+| 供电 | 9–24 VDC 或 PoE，12 VDC 下约 2.6 W |
+| 镜头接口 | C 口 |
+| 环境 | IP40，工作温度 -30 至 60 ℃ |
+| 软件 | 海康机器人 MVS SDK（V5.x），支持 Linux/Windows/macOS |
+
+选型理由：500 万像素全局快门在分块推理时仍能让微小污染物保持可见；GigE 适合设备网络；隔离 I/O 支持硬件触发与频闪；工作温度范围适合产线封闭机柜。单色版本避免了对低对比度缺陷做拜耳插值带来的损失。
+
+SDK 集成使用 MVS C API：`MV_CC_Initialize`、`MV_CC_EnumDevices`、`MV_CC_CreateHandle`、`MV_CC_OpenDevice`、`MV_CC_SetEnumValue`、`MV_CC_StartGrabbing`、`MV_CC_GetImageBuffer`、`MV_CC_FreeImageBuffer`。在后端中设置 TriggerMode 和 ExposureTime，并将 MVS 中的 TriggerSource / 频闪接线配置保存到相机。
+
+## 构建
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+  -DEDGE_WITH_HIK=ON -DHIK_ROOT=/path/to/MVS \
+  -DEDGE_WITH_PADDLE=ON -DPADDLE_ROOT=/path/to/paddle_inference \
+  -DEDGE_WITH_PG=ON
+cmake --build build -j4
+ctest --test-dir build --output-on-failure
+
+npm install --prefix frontend
+npm run build --prefix frontend
+```
+
+## nginx
+
+主机安装：将 `deploy/nginx/edge-inspector.conf` 复制到 `/etc/nginx/conf.d/`，把 `root` 调整为 `frontend/dist` 的绝对路径，然后重载 nginx。后端默认监听 `127.0.0.1:8080`。
+
+容器安装：`docker compose -f deploy/docker-compose.yml up -d`。nginx 托管构建产物，并通过 `host.docker.internal` 将 `/api/` 代理到主机上的边缘服务。
+
+## 持续运行边缘服务
+
+主机安装时，将 `deploy/edge_server.service` 复制到 `/etc/systemd/system/`，把路径改为实际安装目录，然后执行：
+
+```bash
+systemctl daemon-reload
+systemctl enable --now edge_server
+journalctl -u edge_server -f
+```
+
+该单元使用 `Restart=always`，并发送 SIGTERM；服务收到信号后会停止面向 nginx 的 API 流量、结束检测循环，并干净地关闭相机 / PLC / 日志资源。
+
+## PostgreSQL
+
+compose 文件会启动 PostgreSQL 16，并在首次初始化时应用 `db/schema.sql`。使用前请设置：
+
+```ini
+[database]
+backend=postgres
+conninfo=host=127.0.0.1 port=5432 dbname=edge_ai user=edge password=edge
+```
+
+生产环境使用前请修改默认密码。API 仍从内存环形缓冲区读取；PostgreSQL 作为持久化的审计记录。

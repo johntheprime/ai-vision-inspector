@@ -1,0 +1,80 @@
+# 边缘 AI 缺陷检测系统
+
+面向食品/药品生产的工业级产线检测：触发式工业相机采集图像，C++ 边缘服务在本地运行飞桨（PaddlePaddle）推理，PLC 负责物理剔除。Vue3 看板通过 nginx 在局域网内访问，检测结果持久化到 PostgreSQL。
+
+> 状态：第二阶段骨架。模拟器后端可端到端运行，无需硬件；真实的海康威视 MVS、Paddle Inference C++ 与 libpq 后端采用编译开关，待目标机具备相应 SDK 后启用。
+
+English version: [README.md](README.md)
+
+## 交付物
+
+| 交付物 | 用途 |
+|---|---|
+| `build/edge_server` | 长期运行的生产服务：相机 → 推理 → PLC，REST API，优雅停机 |
+| `frontend/dist/` | Vue3 局域网看板，由 nginx 提供服务 |
+| `deploy/docker-compose.yml` | nginx + PostgreSQL 部署 |
+| `db/schema.sql` | 检测记录与模型注册表 |
+| `build/edge_inspector` | 开发/调试用的一次性、有限时长 CLI |
+
+## 快速开始（模拟器）
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j4
+ctest --test-dir build --output-on-failure
+
+npm install --prefix frontend
+npm run build --prefix frontend
+
+./build/edge_server --config configs/edge_node.example.ini
+# 打开 http://<主机>/ 和 http://<主机>/api/status
+```
+
+模拟器会注入确定性的污染物与表面瑕疵图像，因此无需相机即可测试 PASS/FAIL 判定和 PLC 失效安全（fail-closed）行为。
+
+## 启用真实硬件
+
+```bash
+cmake -S . -B build \
+  -DEDGE_WITH_HIK=ON -DHIK_ROOT=/path/to/MVS \
+  -DEDGE_WITH_PADDLE=ON -DPADDLE_ROOT=/path/to/paddle_inference \
+  -DEDGE_WITH_PG=ON
+```
+
+在配置中设置 `camera.backend=hik`、`inference.backend=paddle`、`database.backend=postgres`。每个后端均由配置选择；若编译时未包含该后端，会给出明确的错误信息。
+
+模型约定：`model.pdmodel` + `model.pdiparams`，输入 `[batch,1,H,W]` 归一化到 0–1，输出 `[batch,3]` 依次为污染物 / 瑕疵 / 异常。
+
+## API
+
+| 端点 | 说明 |
+|---|---|
+| `GET /api/health` | 存活状态与 PLC 健康状态 |
+| `GET /api/status` | 计数器、运行时间、模型版本、最近一次判定 |
+| `GET /api/results?limit=20` | 最近的产品判定记录 |
+
+nginx 将 `/api/` 代理到 8080 端口的 `edge_server`，并托管构建好的前端。
+
+## 仓库结构
+
+```
+apps/          edge_server、edge_inspector 入口
+include/edge/  公共头文件
+src/edge/      实现与后端适配器
+tests/         CTest 测试套件
+configs/       示例配置
+frontend/      Vue3 + Vite 看板
+deploy/        nginx 配置与 docker-compose
+db/            PostgreSQL 表结构
+docs/          架构、部署、申请模板
+```
+
+## 安全模型
+
+视觉系统只提出判定建议；所有安全联锁与剔除时序均由 PLC 掌握。心跳丢失、超时、推理故障或 PLC 写入被拒绝，都会转为 `UNKNOWN` → 剔除 + 报警。任何故障都不会静默放行。
+
+## 文档与贡献
+
+参见 `docs/ARCHITECTURE.zh-CN.md`、`docs/DEPLOYMENT.zh-CN.md`、`docs/FEATURE_REQUEST.zh-CN.md`、`docs/BUG_REPORT.zh-CN.md` 与 `AGENTS.zh-CN.md`。
+
+采用 MIT 许可证——参见 `LICENSE`（中文参考译文见 `LICENSE.zh-CN.md`）。
