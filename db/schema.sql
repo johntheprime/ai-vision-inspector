@@ -4,14 +4,20 @@
 
 CREATE TABLE IF NOT EXISTS inspection_results (
     sequence          BIGINT PRIMARY KEY,
+    camera_id         TEXT,
     decision          TEXT NOT NULL CHECK (decision IN ('PASS', 'FAIL', 'UNKNOWN')),
     confidence        REAL NOT NULL,
     model_version     INTEGER NOT NULL,
     timestamp_ns      BIGINT NOT NULL,
     reason            TEXT NOT NULL,
+    defect_details    JSONB NOT NULL DEFAULT '[]'::jsonb,
     published_to_plc  BOOLEAN NOT NULL,
     created_at        TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Upgrade an existing installation without losing rows.
+ALTER TABLE inspection_results ADD COLUMN IF NOT EXISTS camera_id TEXT;
+ALTER TABLE inspection_results ADD COLUMN IF NOT EXISTS defect_details JSONB NOT NULL DEFAULT '[]'::jsonb;
 
 CREATE INDEX IF NOT EXISTS idx_inspection_results_decision ON inspection_results (decision);
 CREATE INDEX IF NOT EXISTS idx_inspection_results_created_at ON inspection_results (created_at DESC);

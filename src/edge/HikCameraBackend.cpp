@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string>
 
 namespace edge {
 namespace {
@@ -108,6 +109,7 @@ public:
 
         Image image;
         image.sequence = next_++;
+        image.camera_id = "HIK-CAM-" + std::to_string(config_.device_index);
         image.timestamp_ns = nowNs();
         image.width = width;
         image.height = height;

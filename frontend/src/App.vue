@@ -7,6 +7,7 @@ const status = ref({
   plc: '-', plc_healthy: false, last_decision: 'NONE', last_sequence: 0
 })
 const results = ref([])
+const selected = ref(null)
 const connected = ref(false)
 const updatedAt = ref('')
 let timer = null
@@ -49,6 +50,24 @@ function decisionClass(decision) {
   if (decision === 'PASS') return 'badge pass'
   if (decision === 'FAIL') return 'badge fail'
   return 'badge unknown'
+}
+
+function defectTypeLabel(type) {
+  const labels = {
+    contamination: '污染物',
+    flaw: '表面瑕疵',
+    anomaly: '异常',
+    system: '系统故障'
+  }
+  return labels[type] || type
+}
+
+function showDetail(item) {
+  selected.value = item
+}
+
+function closeDetail() {
+  selected.value = null
 }
 </script>
 
@@ -127,34 +146,86 @@ function decisionClass(decision) {
       <section class="panel">
         <div class="panel-head">
           <h2>最近检测记录</h2>
-          <span class="hint">自动刷新 · 1s</span>
+          <span class="hint">点击任意行查看缺陷详情 · 自动刷新 1s</span>
         </div>
         <table>
           <thead>
             <tr>
               <th>序号</th>
               <th>判定</th>
+              <th>相机</th>
               <th>置信度</th>
               <th>原因</th>
               <th>PLC 回执</th>
               <th>时间</th>
+              <th>详情</th>
             </tr>
           </thead>
           <tbody>
-            <tr v-for="item in results" :key="item.sequence">
+            <tr v-for="item in results" :key="item.sequence" class="clickable-row" @click="showDetail(item)">
               <td class="mono">#{{ item.sequence }}</td>
               <td><span :class="decisionClass(item.decision)">{{ item.decision }}</span></td>
+              <td class="mono">{{ item.camera || '-' }}</td>
               <td class="mono">{{ Number(item.confidence).toFixed(2) }}</td>
               <td class="reason">{{ item.reason }}</td>
               <td>{{ item.published_to_plc ? '已确认' : '未确认' }}</td>
               <td class="mono">{{ formatTime(item.timestamp_ns) }}</td>
+              <td><button class="detail-button" @click.stop="showDetail(item)">查看</button></td>
             </tr>
             <tr v-if="results.length === 0">
-              <td colspan="6" class="empty">等待首帧图像…</td>
+              <td colspan="8" class="empty">等待首帧图像…</td>
             </tr>
           </tbody>
         </table>
       </section>
     </main>
+
+    <div v-if="selected" class="drawer-backdrop" @click.self="closeDetail">
+      <aside class="drawer">
+        <header class="drawer-head">
+          <div>
+            <h2>判定详情 #{{ selected.sequence }}</h2>
+            <span class="hint">{{ formatTime(selected.timestamp_ns) }}</span>
+          </div>
+          <button class="close-button" aria-label="关闭" @click="closeDetail">×</button>
+        </header>
+
+        <div class="detail-summary">
+          <div class="detail-row">
+            <span class="label">判定结果</span>
+            <span :class="decisionClass(selected.decision)">{{ selected.decision }}</span>
+          </div>
+          <div class="detail-row">
+            <span class="label">来源相机</span>
+            <strong class="mono">{{ selected.camera || '-' }}</strong>
+          </div>
+          <div class="detail-row">
+            <span class="label">判定原因</span>
+            <span class="detail-reason">{{ selected.reason }}</span>
+          </div>
+          <div class="detail-row">
+            <span class="label">置信度 / 模型</span>
+            <span class="mono">{{ Number(selected.confidence).toFixed(3) }} · v{{ selected.model_version }}</span>
+          </div>
+          <div class="detail-row">
+            <span class="label">PLC 回执</span>
+            <span>{{ selected.published_to_plc ? '已确认' : '未确认' }}</span>
+          </div>
+        </div>
+
+        <h3 class="detail-title">缺陷明细</h3>
+        <div v-if="selected.defects && selected.defects.length" class="defect-list">
+          <article v-for="(defect, index) in selected.defects" :key="index" class="defect-item">
+            <div class="defect-head">
+              <span class="defect-type">{{ defectTypeLabel(defect.type) }}</span>
+              <span class="mono">{{ Number(defect.score).toFixed(3) }} / {{ Number(defect.threshold).toFixed(3) }}</span>
+            </div>
+            <p class="defect-reason">{{ defect.reason }}</p>
+            <p class="hint">图块 #{{ defect.tile_index }} · 矩形 [{{ defect.tile_rect.join(', ') }}]</p>
+          </article>
+        </div>
+        <p v-else class="empty">无缺陷明细（PASS 或记录尚未生成明细）</p>
+      </aside>
+    </div>
   </div>
 </template>

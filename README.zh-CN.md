@@ -54,7 +54,8 @@ Modbus PLC 约定是从 `plc.register_base` 开始的十寄存器判定块：序
 |---|---|
 | `GET /api/health` | 存活状态与 PLC 健康状态 |
 | `GET /api/status` | 计数器、运行时间、模型版本、最近一次判定 |
-| `GET /api/results?limit=20` | 最近的产品判定记录 |
+| `GET /api/results?limit=20` | 最近的产品判定，含逐项缺陷详情与来源相机 |
+| `GET /api/defects?limit=20` | 最近的 FAIL/UNKNOWN 判定，含缺陷详情 |
 
 nginx 将 `/api/` 代理到 8080 端口的 `edge_server`，并托管构建好的前端。
 
@@ -78,6 +79,6 @@ docs/          架构、部署、申请模板
 
 ## 文档与贡献
 
-参见 `docs/ARCHITECTURE.zh-CN.md`、`docs/DEPLOYMENT.zh-CN.md`、`docs/DATASET.zh-CN.md`、`docs/FEATURE_REQUEST.zh-CN.md`、`docs/BUG_REPORT.zh-CN.md` 与 `AGENTS.zh-CN.md`。
+参见 `docs/ARCHITECTURE.zh-CN.md`、`docs/DEPLOYMENT.zh-CN.md`、`docs/API.zh-CN.md`、`docs/DATASET.zh-CN.md`、`docs/FEATURE_REQUEST.zh-CN.md`、`docs/BUG_REPORT.zh-CN.md` 与 `AGENTS.zh-CN.md`。
 
 采用 MIT 许可证——参见 `LICENSE`（中文参考译文见 `LICENSE.zh-CN.md`）。

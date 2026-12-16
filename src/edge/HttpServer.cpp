@@ -30,6 +30,28 @@ std::string jsonEscape(const std::string& input) {
     return output;
 }
 
+void appendDefects(std::ostringstream& body, const std::vector<DefectDetail>& details) {
+    body << '[';
+    for (std::size_t i = 0; i < details.size(); ++i) {
+        if (i != 0) body << ',';
+        const auto& detail = details[i];
+        body << "{\"type\":\"" << jsonEscape(detail.type) << '"'
+             << ",\"score\":" << detail.score
+             << ",\"threshold\":" << detail.threshold
+             << ",\"tile_index\":" << detail.tile_index
+             << ",\"tile_rect\":[" << detail.tile_rect.x << ',' << detail.tile_rect.y << ','
+             << detail.tile_rect.width << ',' << detail.tile_rect.height << ']'
+             << ",\"reason\":\"" << jsonEscape(detail.reason) << "\"}";
+    }
+    body << ']';
+}
+
+std::size_t queryLimit(const std::string& query) {
+    const auto limit_pos = query.find("limit=");
+    if (limit_pos == std::string::npos) return 20;
+    return static_cast<std::size_t>(std::stoul(query.substr(limit_pos + 6)));
+}
+
 const char* reasonPhrase(int status) {
     switch (status) {
         case 200: return "OK";
@@ -125,13 +147,10 @@ HttpResponse HttpServer::statusResponse() const {
 
 HttpResponse HttpServer::resultsResponse(const std::string& query) const {
     std::size_t limit = 20;
-    const auto limit_pos = query.find("limit=");
-    if (limit_pos != std::string::npos) {
-        try {
-            limit = static_cast<std::size_t>(std::stoul(query.substr(limit_pos + 6)));
-        } catch (const std::exception&) {
-            return HttpResponse{400, "application/json; charset=utf-8", "{\"error\":\"invalid limit\"}"};
-        }
+    try {
+        limit = queryLimit(query);
+    } catch (const std::exception&) {
+        return HttpResponse{400, "application/json; charset=utf-8", "{\"error\":\"invalid limit\"}"};
     }
     limit = std::max<std::size_t>(1, std::min<std::size_t>(limit, 200));
     const auto results = pipeline_.recentResults(limit);
@@ -142,13 +161,51 @@ HttpResponse HttpServer::resultsResponse(const std::string& query) const {
         if (i != 0) body << ',';
         const auto& result = results[i];
         body << "{\"sequence\":" << result.sequence
+             << ",\"camera\":\"" << jsonEscape(result.camera_id) << "\""
              << ",\"decision\":\"" << toString(result.decision) << "\""
              << ",\"confidence\":" << result.confidence
              << ",\"model_version\":" << result.model_version
              << ",\"timestamp_ns\":" << result.timestamp_ns
              << ",\"reason\":\"" << jsonEscape(result.reason) << "\""
-             << ",\"published_to_plc\":" << (result.published_to_plc ? "true" : "false")
+             << ",\"defects\":";
+        appendDefects(body, result.defect_details);
+        body << ",\"published_to_plc\":" << (result.published_to_plc ? "true" : "false")
              << '}';
+    }
+    body << ']';
+    return HttpResponse{200, "application/json; charset=utf-8", body.str()};
+}
+
+HttpResponse HttpServer::defectsResponse(const std::string& query) const {
+    std::size_t limit = 20;
+    try {
+        limit = queryLimit(query);
+    } catch (const std::exception&) {
+        return HttpResponse{400, "application/json; charset=utf-8", "{\"error\":\"invalid limit\"}"};
+    }
+    limit = std::max<std::size_t>(1, std::min<std::size_t>(limit, 200));
+
+    std::vector<UnitResult> defects;
+    for (const auto& result : pipeline_.recentResults(500)) {
+        if (result.decision != Decision::Pass) defects.push_back(result);
+        if (defects.size() >= limit) break;
+    }
+
+    std::ostringstream body;
+    body << '[';
+    for (std::size_t i = 0; i < defects.size(); ++i) {
+        if (i != 0) body << ',';
+        const auto& result = defects[i];
+        body << "{\"sequence\":" << result.sequence
+             << ",\"camera\":\"" << jsonEscape(result.camera_id) << "\""
+             << ",\"decision\":\"" << toString(result.decision) << "\""
+             << ",\"confidence\":" << result.confidence
+             << ",\"model_version\":" << result.model_version
+             << ",\"timestamp_ns\":" << result.timestamp_ns
+             << ",\"reason\":\"" << jsonEscape(result.reason) << "\""
+             << ",\"defects\":";
+        appendDefects(body, result.defect_details);
+        body << '}';
     }
     body << ']';
     return HttpResponse{200, "application/json; charset=utf-8", body.str()};
@@ -169,6 +226,7 @@ HttpResponse HttpServer::handle(const std::string& method, const std::string& ta
     }
     if (path == "/api/status") return statusResponse();
     if (path == "/api/results") return resultsResponse(query);
+    if (path == "/api/defects") return defectsResponse(query);
     if (path.rfind("/api/", 0) == 0) {
         return HttpResponse{404, "application/json; charset=utf-8", "{\"error\":\"unknown endpoint\"}"};
     }

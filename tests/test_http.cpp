@@ -44,6 +44,12 @@ int main() {
     EDGE_CHECK(results.status == 200);
     EDGE_CHECK(results.body.front() == '[');
     EDGE_CHECK(results.body.find("\"sequence\":3") != std::string::npos);
+    EDGE_CHECK(results.body.find("\"camera\":\"SIM-CAM-01\"") != std::string::npos);
+    EDGE_CHECK(results.body.find("\"defects\":[") != std::string::npos);
+
+    const auto defects = server.handle("GET", "/api/defects?limit=5");
+    EDGE_CHECK(defects.status == 200);
+    EDGE_CHECK(defects.body.front() == '[');
 
     EDGE_CHECK(server.handle("GET", "/api/unknown").status == 404);
     EDGE_CHECK(server.handle("POST", "/api/status").status == 405);

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numeric>
+#include <sstream>
 #include <string>
 
 namespace edge {
@@ -10,9 +11,11 @@ namespace edge {
 Aggregator::Aggregator(Thresholds thresholds, std::uint32_t top_k, std::uint32_t model_version)
     : thresholds_(thresholds), top_k_(top_k), model_version_(model_version) {}
 
-UnitResult Aggregator::decide(const Image& image, const std::vector<TileScores>& scores) const {
+UnitResult Aggregator::decide(const Image& image, const std::vector<Tile>& tiles,
+                              const std::vector<TileScores>& scores) const {
     UnitResult result;
     result.sequence = image.sequence;
+    result.camera_id = image.camera_id;
     result.timestamp_ns = image.timestamp_ns;
     result.model_version = model_version_;
     result.tile_scores = scores;
@@ -31,12 +34,24 @@ UnitResult Aggregator::decide(const Image& image, const std::vector<TileScores>&
     float max_contamination = 0.0f;
     float max_flaw = 0.0f;
     float max_anomaly = 0.0f;
+    std::size_t contamination_tile = 0;
+    std::size_t flaw_tile = 0;
+    std::size_t anomaly_tile = 0;
     std::vector<float> risk(scores.size(), 0.0f);
 
     for (std::size_t i = 0; i < scores.size(); ++i) {
-        max_contamination = std::max(max_contamination, scores[i].contamination);
-        max_flaw = std::max(max_flaw, scores[i].flaw);
-        max_anomaly = std::max(max_anomaly, scores[i].anomaly);
+        if (scores[i].contamination > max_contamination) {
+            max_contamination = scores[i].contamination;
+            contamination_tile = i;
+        }
+        if (scores[i].flaw > max_flaw) {
+            max_flaw = scores[i].flaw;
+            flaw_tile = i;
+        }
+        if (scores[i].anomaly > max_anomaly) {
+            max_anomaly = scores[i].anomaly;
+            anomaly_tile = i;
+        }
         risk[i] = std::max({scores[i].contamination / contamination_limit,
                             scores[i].flaw / flaw_limit,
                             scores[i].anomaly / anomaly_limit});
@@ -65,15 +80,44 @@ UnitResult Aggregator::decide(const Image& image, const std::vector<TileScores>&
         return result;
     }
 
+    const auto add_detail = [&](const char* type, float score, float threshold,
+                                std::size_t tile) {
+        DefectDetail detail;
+        detail.type = type;
+        detail.score = score;
+        detail.threshold = threshold;
+        detail.tile_index = static_cast<std::uint32_t>(tile);
+        if (tile < tiles.size()) detail.tile_rect = tiles[tile].rect;
+
+        std::ostringstream explanation;
+        explanation << type << " " << score << " > " << threshold
+                    << " at tile " << tile;
+        if (tile < tiles.size()) {
+            const auto& rect = tiles[tile].rect;
+            explanation << " rect=[" << rect.x << ',' << rect.y << ','
+                        << rect.width << ',' << rect.height << ']';
+        }
+        detail.reason = explanation.str();
+        result.defect_details.push_back(detail);
+    };
+
     std::string reason;
-    if (has_contamination) reason += "contamination " + std::to_string(max_contamination) + " > " + std::to_string(thresholds_.contamination);
+    if (has_contamination) {
+        reason += "contamination " + std::to_string(max_contamination) + " > " +
+                  std::to_string(thresholds_.contamination);
+        add_detail("contamination", max_contamination, thresholds_.contamination, contamination_tile);
+    }
     if (has_flaw) {
         if (!reason.empty()) reason += "; ";
-        reason += "surface flaw " + std::to_string(max_flaw) + " > " + std::to_string(thresholds_.flaw);
+        reason += "surface flaw " + std::to_string(max_flaw) + " > " +
+                  std::to_string(thresholds_.flaw);
+        add_detail("flaw", max_flaw, thresholds_.flaw, flaw_tile);
     }
     if (has_anomaly) {
         if (!reason.empty()) reason += "; ";
-        reason += "anomaly " + std::to_string(max_anomaly) + " > " + std::to_string(thresholds_.anomaly);
+        reason += "anomaly " + std::to_string(max_anomaly) + " > " +
+                  std::to_string(thresholds_.anomaly);
+        add_detail("anomaly", max_anomaly, thresholds_.anomaly, anomaly_tile);
     }
     result.reason = reason;
     return result;

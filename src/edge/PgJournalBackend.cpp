@@ -3,11 +3,40 @@
 
 #include <libpq-fe.h>
 
+#include <sstream>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace edge {
 namespace {
+
+std::string jsonEscape(const std::string& input) {
+    std::string output;
+    for (const char c : input) {
+        if (c == '"' || c == '\\') output += '\\';
+        output += c;
+    }
+    return output;
+}
+
+std::string defectDetailsJson(const std::vector<DefectDetail>& details) {
+    std::ostringstream output;
+    output << '[';
+    for (std::size_t i = 0; i < details.size(); ++i) {
+        if (i != 0) output << ',';
+        const auto& detail = details[i];
+        output << "{\"type\":\"" << jsonEscape(detail.type) << '"'
+               << ",\"score\":" << detail.score
+               << ",\"threshold\":" << detail.threshold
+               << ",\"tile_index\":" << detail.tile_index
+               << ",\"tile_rect\":[" << detail.tile_rect.x << ',' << detail.tile_rect.y << ','
+               << detail.tile_rect.width << ',' << detail.tile_rect.height << ']'
+               << ",\"reason\":\"" << jsonEscape(detail.reason) << "\"}";
+    }
+    output << ']';
+    return output.str();
+}
 
 class PgJournal final : public IJournal {
 public:
@@ -45,19 +74,21 @@ public:
         const std::string model_version = std::to_string(result.model_version);
         const std::string timestamp = std::to_string(result.timestamp_ns);
         const std::string published = result.published_to_plc ? "t" : "f";
+        const std::string details = defectDetailsJson(result.defect_details);
 
-        const char* values[7] = {
-            sequence.c_str(), decision.c_str(), confidence.c_str(),
-            model_version.c_str(), timestamp.c_str(), result.reason.c_str(),
-            published.c_str()
+        const char* values[9] = {
+            sequence.c_str(), result.camera_id.c_str(), decision.c_str(),
+            confidence.c_str(), model_version.c_str(), timestamp.c_str(),
+            result.reason.c_str(), details.c_str(), published.c_str()
         };
 
         auto* outcome = PQexecParams(
             connection_,
             "INSERT INTO inspection_results "
-            "(sequence, decision, confidence, model_version, timestamp_ns, reason, published_to_plc) "
-            "VALUES ($1, $2, $3::real, $4, $5, $6, $7)",
-            7, nullptr, values, nullptr, nullptr, 0);
+            "(sequence, camera_id, decision, confidence, model_version, timestamp_ns, reason, "
+            "defect_details, published_to_plc) "
+            "VALUES ($1, $2, $3, $4::real, $5, $6, $7, $8::jsonb, $9)",
+            9, nullptr, values, nullptr, nullptr, 0);
 
         const bool ok = PQresultStatus(outcome) == PGRES_COMMAND_OK;
         if (!ok) {

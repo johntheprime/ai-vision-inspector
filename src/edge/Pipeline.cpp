@@ -72,7 +72,12 @@ void Pipeline::heartbeatLoop() {
 UnitResult Pipeline::makeUnknown(const Image& image, const std::string& reason) const {
     UnitResult result;
     result.sequence = image.sequence;
+    result.camera_id = image.camera_id;
     result.timestamp_ns = image.timestamp_ns;
+    DefectDetail detail;
+    detail.type = "system";
+    detail.reason = reason;
+    result.defect_details.push_back(detail);
     result.model_version = inference_.modelVersion();
     result.decision = Decision::Unknown;
     result.reason = reason;
@@ -126,7 +131,7 @@ void Pipeline::processOne() {
         return;
     }
 
-    UnitResult result = aggregator_.decide(*image, scores);
+    UnitResult result = aggregator_.decide(*image, tiles, scores);
 
     if (options_.fail_closed && !plc_healthy_.load()) {
         result = makeUnknown(*image, "PLC heartbeat lost; fail-closed");

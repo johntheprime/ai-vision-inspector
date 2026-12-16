@@ -27,6 +27,7 @@ struct Rect {
 
 struct Image {
     SequenceId sequence{0};
+    std::string camera_id{"unknown"};
     TimestampNs timestamp_ns{0};
     std::uint32_t width{0};
     std::uint32_t height{0};
@@ -57,14 +58,25 @@ struct Thresholds {
     float anomaly{0.65f};
 };
 
+struct DefectDetail {
+    std::string type;
+    float score{0.0f};
+    float threshold{0.0f};
+    std::uint32_t tile_index{0};
+    Rect tile_rect;
+    std::string reason;
+};
+
 struct UnitResult {
     SequenceId sequence{0};
+    std::string camera_id{"unknown"};
     Decision decision{Decision::Unknown};
     float confidence{0.0f};
     std::uint32_t model_version{0};
     TimestampNs timestamp_ns{0};
     std::vector<std::uint32_t> top_tiles;
     std::vector<TileScores> tile_scores;
+    std::vector<DefectDetail> defect_details;
     std::string reason;
     bool published_to_plc{false};
 };

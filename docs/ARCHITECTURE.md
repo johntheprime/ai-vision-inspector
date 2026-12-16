@@ -115,7 +115,7 @@ Boundary rule: the edge node can propose a decision; only the PLC can actuate. T
 5. Aggregator reduces tile scores to a unit decision: PASS only if max contamination probability, max surface-flaw probability, and max anomaly score are all below their frozen thresholds. Top-K suspicious tiles are retained with the record.
 6. Decision publisher writes `sequence_id`, decision, confidence, model version, and timestamp into the PLC Modbus register block, then waits for an acknowledgement.
 7. PLC maps `sequence_id` to its reject shift register and actuates at the reject station after a fixed distance delay. Vision is not in the actuation path.
-8. Image, tiles, scores, decision, model version, thresholds, PLC ack, and any operator override are appended to the local journal and uploaded asynchronously to the central archive.
+8. Image, tiles, scores, decision, structured defect details (class, score, threshold, tile index/rect, reason), originating `camera_id`, model version, thresholds, PLC ack, and any operator override are appended to the local journal and uploaded asynchronously to the central archive. The LAN dashboard reads the same details from `/api/results` and `/api/defects`.
 9. Central services record an audit event, update fleet metrics, and retain the record under the configured SOP.
 
 If step 6 misses `T_decision` (proposed 500 ms) or the heartbeat goes stale (proposed 2 s), the PLC treats the unit as UNKNOWN → reject + alarm. No silent pass on failure.
@@ -212,7 +212,7 @@ Language/runtime: C++17 for all edge services (matches repository intent and the
 | `aggregation/` | Anomaly gate, thresholding, top-K retention, unit decision |
 | `decision/` | Ordered queue keyed by `sequence_id`, deadline enforcement |
 | `plc/` | libmodbus TCP client, ten-register decision block, ack polling, heartbeat, watchdog, fail-closed |
-| `journal/` | Append-only decision log, local image ring buffer, retention |
+| `journal/` | Append-only decision log with camera id and structured defect details, local image ring buffer, retention |
 | `uplink/` | gRPC client, async upload with backpressure and retry |
 | `hmi/` | Local operator view, review queue, e-signed overrides |
 | `common/` | Config, structured logging, metrics, NTP time sync, health |

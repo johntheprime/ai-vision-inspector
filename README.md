@@ -54,7 +54,8 @@ Model contract: `model.pdmodel` + `model.pdiparams`, input `[batch,1,H,W]` norma
 |---|---|
 | `GET /api/health` | Liveness and PLC health |
 | `GET /api/status` | Counters, uptime, model version, last decision |
-| `GET /api/results?limit=20` | Most recent unit decisions |
+| `GET /api/results?limit=20` | Most recent unit decisions, including per-defect details and source camera |
+| `GET /api/defects?limit=20` | Recent FAIL/UNKNOWN decisions with defect details |
 
 nginx proxies `/api/` to `edge_server` on port 8080 and serves the built frontend.
 
@@ -78,6 +79,6 @@ Vision proposes a decision; the PLC owns all safety interlocks and reject timing
 
 ## Documentation and contributing
 
-See `docs/ARCHITECTURE.md`, `docs/DEPLOYMENT.md`, `docs/DATASET.md`, `docs/FEATURE_REQUEST.md`, `docs/BUG_REPORT.md`, and `AGENTS.md`. Each has a Simplified Chinese counterpart with a `.zh-CN.md` suffix.
+See `docs/ARCHITECTURE.md`, `docs/DEPLOYMENT.md`, `docs/API.md`, `docs/DATASET.md`, `docs/FEATURE_REQUEST.md`, `docs/BUG_REPORT.md`, and `AGENTS.md`. Each has a Simplified Chinese counterpart with a `.zh-CN.md` suffix.
 
 MIT licensed — see `LICENSE`.

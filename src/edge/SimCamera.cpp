@@ -27,6 +27,7 @@ std::optional<Image> SimCamera::grab(std::uint32_t timeout_ms) {
 
     Image image;
     image.sequence = next_++;
+    image.camera_id = "SIM-CAM-01";
     image.width = width_;
     image.height = height_;
     image.channels = 1;

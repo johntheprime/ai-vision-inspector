@@ -1,0 +1,46 @@
+# HTTP API
+
+中文版本：[API.zh-CN.md](API.zh-CN.md)
+
+The edge service listens on port 8080 by default. nginx proxies `/api/` to it and serves the Vue dashboard.
+
+| Endpoint | Description |
+|---|---|
+| `GET /api/health` | Liveness and PLC health |
+| `GET /api/status` | Lifetime counters, uptime, model version, backend names, last decision |
+| `GET /api/results?limit=20` | Newest unit decisions, including defect details |
+| `GET /api/defects?limit=20` | Newest FAIL/UNKNOWN decisions with defect details |
+
+`limit` is clamped to 1–200. All responses are `application/json; charset=utf-8`.
+
+## Result object
+
+```json
+{
+  "sequence": 184,
+  "camera": "SIM-CAM-01",
+  "decision": "FAIL",
+  "confidence": 0.81,
+  "model_version": 1,
+  "timestamp_ns": 1765881234567890000,
+  "reason": "contamination 0.912000 > 0.550000; surface flaw 0.731000 > 0.550000",
+  "defects": [
+    {
+      "type": "contamination",
+      "score": 0.912,
+      "threshold": 0.55,
+      "tile_index": 5,
+      "tile_rect": [448, 96, 224, 224],
+      "reason": "contamination 0.912 > 0.55 at tile 5 rect=[448,96,224,224]"
+    }
+  ],
+  "published_to_plc": true
+}
+```
+
+- `camera` is the originating frame source. The simulator reports `SIM-CAM-01`; the MVS backend reports `HIK-CAM-<device_index>`. In a multi-camera line this is the field to filter on when asking "which camera caused it".
+- `reason` is the human-readable unit-level explanation. `defects` is the structured breakdown: one entry per failed class (contamination, flaw, anomaly), or a single `system` entry for UNKNOWN results caused by camera, inference, deadline or PLC faults.
+- `tile_index` and `tile_rect` locate the suspicious patch in source pixels. They use the same tiling geometry as `Preprocessor`.
+- PASS results have an empty `defects` array. `/api/defects` omits PASS results entirely.
+
+The same `camera` and `defects` fields are written to `journal.jsonl` and, with `database.backend=postgres`, to `inspection_results.camera_id` and `inspection_results.defect_details` (JSONB).
