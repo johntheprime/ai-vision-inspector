@@ -54,6 +54,18 @@ Host install: copy `deploy/nginx/edge-inspector.conf` into `/etc/nginx/conf.d/`,
 
 Container install: `docker compose -f deploy/docker-compose.yml up -d`. nginx serves the built bundle and proxies `/api/` to the edge server on the host via `host.docker.internal`.
 
+## Running the edge service continuously
+
+For a host install, copy `deploy/edge_server.service` to `/etc/systemd/system/`, adjust the paths to your install directory, then:
+
+```bash
+systemctl daemon-reload
+systemctl enable --now edge_server
+journalctl -u edge_server -f
+```
+
+The unit uses `Restart=always` and sends SIGTERM, which the service handles by stopping nginx-facing API traffic, ending the inspection loop, and closing camera/PLC/journal cleanly.
+
 ## PostgreSQL
 
 The compose file starts PostgreSQL 16 and applies `db/schema.sql` on first init. To use it, set:

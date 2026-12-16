@@ -1,0 +1,18 @@
+[Unit]
+Description=Edge AI defect inspection service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/edge-ai
+ExecStart=/opt/edge-ai/build/edge_server --config /opt/edge-ai/configs/edge_node.example.ini
+Restart=always
+RestartSec=2
+KillSignal=SIGTERM
+TimeoutStopSec=10
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
