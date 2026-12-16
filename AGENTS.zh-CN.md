@@ -12,6 +12,7 @@ English version: [AGENTS.md](AGENTS.md)
 - 每条提交信息必须以约定式前缀开头：`feat:`、`fix:`、`docs:`、`chore:`、`refactor:`、`test:`、`build:`、`perf:`。这是项目的永久规则。
 - 本地智能体记忆文件只可追加，不可覆写。
 - 文档为双语：根目录下及 `docs/` 中的每份文档都有对应的 `*.zh-CN.md` 文件。每次变更必须同步更新两个版本。
+- **架构文档是唯一事实来源，必须始终与实现保持同步。** 当变更新增、移除或修改组件、接口、后端、约定、接口端点、数据字段、配置项或部署路径时，必须在同一次变更中更新 `docs/ARCHITECTURE.md` 与 `docs/ARCHITECTURE.zh-CN.md`，包括顶部状态表和 §16 进度台账。绝不能让状态段落对已实现的内容仍声称"尚未实现"。
 
 ## 架构不变量
 
@@ -26,5 +27,5 @@ English version: [AGENTS.md](AGENTS.md)
 1. 修改接口前先阅读 `docs/ARCHITECTURE.md`（中文：`docs/ARCHITECTURE.zh-CN.md`）。
 2. 保持默认（无 SDK）构建可用：`cmake -S . -B build && cmake --build build -j4`。
 3. 运行 `ctest --test-dir build --output-on-failure`。
-4. 行为或约定发生变化时，同步更新英文和中文两套文档。
+4. 行为或约定发生变化时，同步更新英文和中文两套文档；若架构发生变化，须在同次变更中更新架构文档的状态表与 §16 台账。
 5. 只提交源码、配置和文档；用 `git status` 确认没有暂存生成物。

@@ -4,10 +4,13 @@
 
 | | |
 |---|---|
-| Status | Draft for review — no implementation started |
+| Status | In implementation — Phase 2 complete; Phase 3 backends code-complete pending on-site SDK validation; Phases 0/1/4/5 partial |
+| Version | v0.2 (implementation progress tracked in §16) |
 | Date | 2026-12-16 |
 | Scope | Multi-line food/pharma production inspection, central model management |
 | Decision owner | Production + QA + Controls + Data Science (joint sign-off) |
+
+> **Maintenance rule:** this document is the architecture source of truth. Whenever an implementation change alters a component, interface, contract, or deployment described here, update this document (and its Chinese counterpart) in the same change. See `AGENTS.md`.
 
 ---
 
@@ -291,7 +294,7 @@ edge-ai/
 └── deploy/                         # nginx config and docker-compose for nginx + PostgreSQL
 ```
 
-Implemented so far: Phase 2 simulator-driven edge skeleton. The camera, inference, and PLC backends are interfaces with `sim` implementations selected by configuration; real Hikvision MVS, Paddle Inference C++, and libmodbus backends plug in behind the same interfaces. The simulated camera generates deterministic contamination and surface-flaw frames, so the full PASS/FAIL path is testable without hardware.
+As implemented, the camera, inference, PLC, and journal backends are interfaces with `sim`/file implementations selected by configuration; real Hikvision MVS, Paddle Inference C++, libmodbus, and PostgreSQL backends plug in behind the same interfaces. The simulated camera generates deterministic contamination and surface-flaw frames, so the full PASS/FAIL path is testable without hardware. Current status by component is in §16; `training/` now also contains the dataset generator (the PaddleClas train/export stage remains planned).
 
 ---
 
@@ -349,4 +352,34 @@ Implemented so far: Phase 2 simulator-driven edge skeleton. The camera, inferenc
 | 4 — GxP and central control plane | Audit trail, e-sign, retention, monitoring, staged rollout, IQ/OQ/PQ executed |
 | 5 — Multi-line scale and MES linkage | Second line activated via registry; active learning loop running; MES interface if in scope |
 
-Next action after sign-off: resolve open decisions 1–5, then implement Phase 0 and Phase 2 scaffolding in parallel (data audit tooling and simulator-driven edge skeleton) so hardware wait time is not wasted.
+**Current position:** Phase 2 is complete (simulator-driven edge skeleton, HTTP service, Vue3 dashboard, journal). Phase 3 backends are code-complete but await on-site SDK/PLC validation. A synthetic dataset generator covers the smoke-test part of Phase 0; the real data audit gate and Phase 1 offline model baseline are not started.
+
+---
+
+## 16. Implementation status (2026-12-16)
+
+This section is the live progress ledger. Update it whenever implementation changes the architecture; keep §16 of `ARCHITECTURE.zh-CN.md` in sync.
+
+| Component / area | Design reference | Status | Evidence / note |
+|---|---|---|---|
+| Domain types, backend interfaces, config, logger | §5, §7 | Implemented, verified | `include/edge/`; C++17, no external SDK |
+| Tiled preprocessor + hybrid aggregator | §5.2, §5.3 | Implemented, verified | Unit tests cover clean / contaminated / conflict cases |
+| Ordered decision pipeline, fail-closed, heartbeat | §4, §6, §7 | Implemented, verified | UNKNOWN on any fault; no silent PASS |
+| Sim camera / inference / PLC backends | §5, §6, §7 | Implemented, verified | Deterministic frames; 6/6 CTest green |
+| Continuous `edge_server` + HTTP API + Vue3 dashboard | §3, §7 | Implemented, verified | `/api/health`, `/api/status`, `/api/results`, `/api/defects`; served via nginx config |
+| Per-defect details + camera attribution | §4 step 8, §7 | Implemented, verified | Structured defect records flow through API, file journal, PostgreSQL schema |
+| File journal (hash-chained JSONL) | §7, §9 | Implemented, verified | Append-only; checksum per record |
+| PostgreSQL journal (`database.backend=postgres`) | §7, §9 | Implemented, compile-verified | libpq adapter behind `IJournal`; schema in `db/schema.sql` |
+| Hikvision MVS camera (`MV-CS050-10GM`) | §5.1 | Code-complete, not SDK-compiled | `MV_CC_*` sequence; needs `MVS_ROOT` on target |
+| Paddle Inference C++ backend | §5.3 | Code-complete, not SDK-compiled | `AnalysisConfig`/`CreatePredictor`; needs `PADDLE_ROOT` and exported model |
+| Modbus TCP PLC + ack handshake | §6 | Code-complete, not SDK-compiled | Ten-register block, ack polling; needs `MODBUS_ROOT` and PLC register confirmation |
+| Synthetic defect dataset generator | §10 | Implemented, verified | `training/generate_defects.py`; 100 defect + 20 clean images, bbox manifest |
+| Trained model / locked test set / thresholds | §2, §5.3, §11 | Not started | No checkpoint shipped; inference sim uses pixel statistics |
+| Data audit gate, hard-negative mining, active learning | §10 | Not started | Documentation only |
+| Central registry, config, audit, archive, monitoring | §8 | Not started | Design only; no `central/` code |
+| GxP e-signatures, IQ/OQ/PQ, retention enforcement | §9 | Not started | Design only |
+| Drain to backlog: metrics/Prometheus, HMI review queue, MES link | §8 | Not started | Not yet scoped into code |
+
+**Legend:** "verified" = built and tested locally with no external SDK; "code-complete, not SDK-compiled" = written against documented SDK APIs but requires the real SDK on the target machine; "not started" = no implementation.
+
+**Next actions, in order:** (1) resolve open decisions 1–5 in §13; (2) compile the three SDK backends on the target box and run fault-injection tests for the Modbus ack path; (3) build the PaddleClas train/export pipeline and produce the first checkpoint for shadow mode; (4) add the central control plane and GxP controls before production authority.

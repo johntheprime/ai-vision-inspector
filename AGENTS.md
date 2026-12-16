@@ -12,6 +12,7 @@ These rules apply to Claude Code and any other agent working in this repository.
 - Every commit message MUST start with a conventional prefix: `feat:`, `fix:`, `docs:`, `chore:`, `refactor:`, `test:`, `build:`, or `perf:`. This is a permanent project rule.
 - Keep local agent memory append-only; never overwrite it.
 - Documentation is bilingual: every root-level or `docs/` document has a `*.zh-CN.md` counterpart. Keep both versions in sync in the same change.
+- **Architecture doc is the source of truth and must always track the implementation.** Whenever a change adds, removes, or alters a component, interface, backend, contract, endpoint, data field, config key, or deployment path, update `docs/ARCHITECTURE.md` and `docs/ARCHITECTURE.zh-CN.md` in the same change — including the status table at the top and the progress ledger in §16. Never let the status section claim "not implemented" for something that now exists.
 
 ## Architecture invariants
 
@@ -26,5 +27,5 @@ These rules apply to Claude Code and any other agent working in this repository.
 1. Read `docs/ARCHITECTURE.md` before changing interfaces.
 2. Keep the default (no SDK) build green: `cmake -S . -B build && cmake --build build -j4`.
 3. Run `ctest --test-dir build --output-on-failure`.
-4. Update docs when behavior or contracts change, in both English and Chinese.
+4. Update docs when behavior or contracts change, in both English and Chinese; if the architecture changed, update its status table and §16 ledger in the same change.
 5. Commit only source, config, and docs; verify with `git status` that no artifacts are staged.
