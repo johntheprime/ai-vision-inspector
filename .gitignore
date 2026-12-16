@@ -1,0 +1,9 @@
+build/
+journal*.jsonl
+test_*.jsonl
+test_*.ini
+*.o
+*.a
+.workbuddy/
+frontend/node_modules/
+frontend/dist/

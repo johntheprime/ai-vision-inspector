@@ -1,0 +1,54 @@
+#include "Backends.hpp"
+
+#include "FileJournal.hpp"
+#include "HikCamera.hpp"
+#include "LoggingUplink.hpp"
+#include "PaddleBackend.hpp"
+#include "SimCamera.hpp"
+#include "SimInference.hpp"
+#include "SimPlc.hpp"
+
+#include <stdexcept>
+
+namespace edge {
+
+std::unique_ptr<ICamera> makeCamera(const EdgeConfig::Camera& config) {
+    if (config.backend == "hik" || config.backend == "hikvision" || config.backend == "mvs") {
+        return makeHikCamera(config);
+    }
+    if (config.backend == "sim") {
+        return std::make_unique<SimCamera>(config.width, config.height, config.defect_rate);
+    }
+    throw std::runtime_error("unknown camera backend: " + config.backend);
+}
+
+std::unique_ptr<IInference> makeInference(const EdgeConfig::Inference& config) {
+    if (config.backend == "paddle" || config.backend == "paddle_inference") {
+        return makePaddleInference(config);
+    }
+    if (config.backend == "sim") {
+        auto inference = std::make_unique<SimInference>(config.model_version);
+        if (!inference->load(config.model_path, config.model_version)) {
+            throw std::runtime_error("simulated inference failed to load model");
+        }
+        return inference;
+    }
+    throw std::runtime_error("unknown inference backend: " + config.backend);
+}
+
+std::unique_ptr<IPlc> makePlc(const EdgeConfig::Plc& config) {
+    if (config.backend == "sim") {
+        return std::make_unique<SimPlc>(config.decision_timeout_ms);
+    }
+    throw std::runtime_error("unknown PLC backend: " + config.backend);
+}
+
+std::unique_ptr<IJournal> makeJournal(const std::string& path) {
+    return std::make_unique<FileJournal>(path);
+}
+
+std::unique_ptr<IUplink> makeUplink() {
+    return std::make_unique<LoggingUplink>();
+}
+
+}  // namespace edge

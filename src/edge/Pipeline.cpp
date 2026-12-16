@@ -1,0 +1,206 @@
+#include "Pipeline.hpp"
+
+#include "Logger.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <thread>
+
+namespace edge {
+
+Pipeline::Pipeline(ICamera& camera,
+                   IInference& inference,
+                   IPlc& plc,
+                   IJournal& journal,
+                   IUplink& uplink,
+                   Preprocessor preprocessor,
+                   Aggregator aggregator,
+                   PipelineOptions options,
+                   std::size_t recent_limit)
+    : camera_(camera),
+      inference_(inference),
+      plc_(plc),
+      journal_(journal),
+      uplink_(uplink),
+      preprocessor_(std::move(preprocessor)),
+      aggregator_(std::move(aggregator)),
+      options_(options),
+      recent_limit_(recent_limit == 0 ? 1 : recent_limit) {}
+
+Pipeline::~Pipeline() {
+    stop();
+}
+
+bool Pipeline::initialize() {
+    if (!camera_.open()) {
+        EDGE_LOG_ERROR("camera open failed");
+        return false;
+    }
+    if (!plc_.connect()) {
+        EDGE_LOG_ERROR("PLC connect failed");
+        return false;
+    }
+    if (!journal_.open()) {
+        EDGE_LOG_ERROR("journal open failed");
+        return false;
+    }
+    if (inference_.modelVersion() == 0) {
+        EDGE_LOG_ERROR("inference model not loaded");
+        return false;
+    }
+
+    heartbeat_thread_ = std::thread(&Pipeline::heartbeatLoop, this);
+    EDGE_LOG_INFO("pipeline initialized with model version " << inference_.modelVersion());
+    return true;
+}
+
+void Pipeline::heartbeatLoop() {
+    const auto interval = std::chrono::milliseconds(
+        options_.heartbeat_interval_ms == 0 ? 500 : options_.heartbeat_interval_ms);
+
+    while (!stop_.load()) {
+        std::this_thread::sleep_for(interval);
+        if (stop_.load()) break;
+        const bool healthy = plc_.heartbeat();
+        const bool previous = plc_healthy_.exchange(healthy);
+        if (previous != healthy) {
+            EDGE_LOG_WARNING("PLC health changed to " << (healthy ? "healthy" : "FAULTED"));
+        }
+    }
+}
+
+UnitResult Pipeline::makeUnknown(const Image& image, const std::string& reason) const {
+    UnitResult result;
+    result.sequence = image.sequence;
+    result.timestamp_ns = image.timestamp_ns;
+    result.model_version = inference_.modelVersion();
+    result.decision = Decision::Unknown;
+    result.reason = reason;
+    return result;
+}
+
+void Pipeline::emit(const UnitResult& result) {
+    if (!journal_.append(result)) {
+        EDGE_LOG_ERROR("journal append failed for unit " << result.sequence);
+    }
+    if (!uplink_.publish(result)) {
+        EDGE_LOG_WARNING("uplink publish failed for unit " << result.sequence);
+    }
+    {
+        std::lock_guard<std::mutex> lock(results_mutex_);
+        ++stats_.total;
+        if (result.decision == Decision::Pass) ++stats_.pass;
+        if (result.decision == Decision::Fail) ++stats_.fail;
+        if (result.decision == Decision::Unknown) ++stats_.unknown;
+        recent_.push_back(result);
+        while (recent_.size() > recent_limit_) recent_.pop_front();
+    }
+
+    EDGE_LOG_INFO("unit=" << result.sequence
+                  << " decision=" << toString(result.decision)
+                  << " confidence=" << result.confidence
+                  << " reason=" << result.reason);
+}
+
+void Pipeline::processOne() {
+    const auto image = camera_.grab(1000);
+    if (!image) {
+        emit(makeUnknown(Image{}, "camera timeout"));
+        return;
+    }
+
+    if (!image->quality_ok) {
+        emit(makeUnknown(*image, "failed image quality check: " + image->quality_note));
+        return;
+    }
+
+    const auto tiles = preprocessor_.tile(*image);
+    if (tiles.empty()) {
+        emit(makeUnknown(*image, "no tiles generated"));
+        return;
+    }
+
+    std::vector<TileScores> scores;
+    if (!inference_.infer(tiles, scores) || scores.size() != tiles.size()) {
+        emit(makeUnknown(*image, "inference failed"));
+        return;
+    }
+
+    UnitResult result = aggregator_.decide(*image, scores);
+
+    if (options_.fail_closed && !plc_healthy_.load()) {
+        result = makeUnknown(*image, "PLC heartbeat lost; fail-closed");
+    }
+
+    const auto elapsed_ns = nowNs() - image->timestamp_ns;
+    const auto deadline_ns = static_cast<std::uint64_t>(options_.decision_timeout_ms) * 1000000ULL;
+    if (options_.fail_closed && elapsed_ns > deadline_ns) {
+        result = makeUnknown(*image, "decision deadline exceeded; fail-closed");
+    }
+
+    auto plc_result = plc_.write(result, options_.decision_timeout_ms);
+    if (!plc_result.accepted && options_.fail_closed) {
+        EDGE_LOG_ERROR("PLC write rejected for unit " << result.sequence << ": " << plc_result.note);
+        result = makeUnknown(*image, "PLC write rejected; fail-closed");
+        plc_result = plc_.write(result, options_.decision_timeout_ms);
+    }
+    result.published_to_plc = plc_result.accepted;
+    emit(result);
+}
+
+void Pipeline::runUnits(std::uint32_t count) {
+    for (std::uint32_t i = 0; i < count && !stop_.load(); ++i) {
+        processOne();
+    }
+}
+
+void Pipeline::runFor(std::uint32_t seconds) {
+    const auto start = std::chrono::steady_clock::now();
+    while (!stop_.load()) {
+        const auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(
+            std::chrono::steady_clock::now() - start).count();
+        if (elapsed >= static_cast<std::int64_t>(seconds)) break;
+        processOne();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+}
+
+void Pipeline::runForever() {
+    while (!stop_.load()) processOne();
+}
+
+std::vector<UnitResult> Pipeline::results() const {
+    std::lock_guard<std::mutex> lock(results_mutex_);
+    return std::vector<UnitResult>(recent_.begin(), recent_.end());
+}
+
+std::vector<UnitResult> Pipeline::recentResults(std::size_t limit) const {
+    std::lock_guard<std::mutex> lock(results_mutex_);
+    std::vector<UnitResult> output;
+    output.reserve(std::min(limit, recent_.size()));
+    for (auto it = recent_.rbegin(); it != recent_.rend() && output.size() < limit; ++it) {
+        output.push_back(*it);
+    }
+    return output;
+}
+
+PipelineStats Pipeline::stats() const {
+    std::lock_guard<std::mutex> lock(results_mutex_);
+    return stats_;
+}
+
+std::uint32_t Pipeline::unknownCount() const {
+    std::lock_guard<std::mutex> lock(results_mutex_);
+    return static_cast<std::uint32_t>(stats_.unknown);
+}
+
+void Pipeline::stop() {
+    stop_.store(true);
+    if (heartbeat_thread_.joinable()) heartbeat_thread_.join();
+    if (shutdown_.exchange(true)) return;
+    camera_.close();
+    plc_.disconnect();
+    journal_.close();
+}
+
+}  // namespace edge

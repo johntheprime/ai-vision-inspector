@@ -1,0 +1,84 @@
+cmake_minimum_required(VERSION 3.16)
+project(edge_ai VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+option(EDGE_BUILD_TESTS "Build the edge-ai test suite" ON)
+option(EDGE_WITH_PADDLE "Build the Paddle Inference C++ backend" OFF)
+set(PADDLE_ROOT "" CACHE PATH "Root of the paddle_inference C++ distribution")
+set(PADDLE_EXTRA_LIBS "" CACHE STRING "Extra libraries required by paddle_inference")
+option(EDGE_WITH_HIK "Build the Hikvision MVS camera backend" OFF)
+set(HIK_ROOT "" CACHE PATH "Root of the Hikvision MVS SDK")
+set(HIK_EXTRA_LIBS "" CACHE STRING "Extra libraries required by the MVS SDK")
+
+file(GLOB_RECURSE EDGE_CORE_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/edge/*.cpp")
+
+if(EDGE_WITH_HIK)
+    list(REMOVE_ITEM EDGE_CORE_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/edge/HikCameraStub.cpp")
+    find_path(HIK_SDK_INCLUDE_DIR MvCameraControl.h
+        HINTS "${HIK_ROOT}/include" "${HIK_ROOT}/MVS/include"
+              "${HIK_ROOT}/Development/include" "${HIK_ROOT}/MVS/Development/Include")
+    find_library(HIK_SDK_LIBRARY NAMES MVCameraControl
+        HINTS "${HIK_ROOT}/lib" "${HIK_ROOT}/MVS/lib"
+              "${HIK_ROOT}/Development/lib" "${HIK_ROOT}/MVS/Development/Lib")
+    if(NOT HIK_SDK_INCLUDE_DIR OR NOT HIK_SDK_LIBRARY)
+        message(FATAL_ERROR "Hikvision MVS SDK not found. Set HIK_ROOT to the MVS SDK directory.")
+    endif()
+else()
+    list(REMOVE_ITEM EDGE_CORE_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/edge/HikCameraBackend.cpp")
+endif()
+
+if(EDGE_WITH_PADDLE)
+    list(REMOVE_ITEM EDGE_CORE_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/edge/PaddleBackendStub.cpp")
+    find_path(PADDLE_INFERENCE_INCLUDE_DIR paddle_inference_api.h
+        HINTS "${PADDLE_ROOT}/include" "${PADDLE_ROOT}/paddle_inference/include")
+    find_library(PADDLE_INFERENCE_LIBRARY NAMES paddle_inference
+        HINTS "${PADDLE_ROOT}/lib" "${PADDLE_ROOT}/paddle_inference/lib")
+    if(NOT PADDLE_INFERENCE_INCLUDE_DIR OR NOT PADDLE_INFERENCE_LIBRARY)
+        message(FATAL_ERROR "Paddle Inference not found. Set PADDLE_ROOT to the C++ inference distribution.")
+    endif()
+else()
+    list(REMOVE_ITEM EDGE_CORE_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/edge/PaddleInferenceBackend.cpp")
+endif()
+
+add_library(edge_core STATIC ${EDGE_CORE_SOURCES})
+target_include_directories(edge_core PUBLIC
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/include/edge")
+
+if(EDGE_WITH_HIK)
+    target_include_directories(edge_core PRIVATE "${HIK_SDK_INCLUDE_DIR}")
+    target_link_libraries(edge_core PUBLIC "${HIK_SDK_LIBRARY}")
+    if(HIK_EXTRA_LIBS)
+        target_link_libraries(edge_core PUBLIC ${HIK_EXTRA_LIBS})
+    endif()
+endif()
+
+if(EDGE_WITH_PADDLE)
+    target_include_directories(edge_core PRIVATE
+        "${PADDLE_INFERENCE_INCLUDE_DIR}"
+        "${PADDLE_INFERENCE_INCLUDE_DIR}/paddle_inference")
+    target_link_libraries(edge_core PUBLIC "${PADDLE_INFERENCE_LIBRARY}")
+    if(PADDLE_EXTRA_LIBS)
+        target_link_libraries(edge_core PUBLIC ${PADDLE_EXTRA_LIBS})
+    endif()
+endif()
+
+if(MSVC)
+    target_compile_options(edge_core PRIVATE /W4)
+else()
+    target_compile_options(edge_core PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+add_executable(edge_inspector "${CMAKE_CURRENT_SOURCE_DIR}/apps/edge_inspector/main.cpp")
+target_link_libraries(edge_inspector PRIVATE edge_core)
+
+add_executable(edge_server "${CMAKE_CURRENT_SOURCE_DIR}/apps/edge_server/main.cpp")
+target_link_libraries(edge_server PRIVATE edge_core)
+
+if(EDGE_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()

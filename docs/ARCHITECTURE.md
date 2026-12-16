@@ -1,0 +1,330 @@
+# AI 识别系统 / Defect Inspection System — Architecture v0.1
+
+| | |
+|---|---|
+| Status | Draft for review — no implementation started |
+| Date | 2026-12-16 |
+| Scope | Multi-line food/pharma production inspection, central model management |
+| Decision owner | Production + QA + Controls + Data Science (joint sign-off) |
+
+---
+
+## 1. Confirmed constraints
+
+These are not assumptions; they came from requirements discovery.
+
+| Area | Decision | Consequence for design |
+|---|---|---|
+| Product | Food / pharma | Hygiene, washdown, GxP controls, hard traceability |
+| Defects | Contamination + surface flaws | Small, low-contrast, rare targets; open-ended contamination classes |
+| Output | Unit-level PASS/FAIL | Simple external contract; internal localization retained for root cause |
+| Line speed | < 100 units/min, one camera per line | ~600 ms decision budget; relaxed enough for two-stage logic |
+| Camera | Hikvision GigE Vision + hardware trigger | Deterministic capture; MVS SDK; strobe synchronisation |
+| Reject | Modbus TCP to PLC | Register contract, sequence IDs, watchdog, fail-closed default |
+| Edge hardware | x86 server + NVIDIA GPU | Paddle Inference C++ with TensorRT; C++17 service |
+| Data on hand | A few hundred labeled images | Transfer learning, augmentation, data audit gate mandatory |
+| Primary metric | Zero false accepts (never ship contaminated) | Threshold biased toward reject; statistical sign-off protocol required |
+| Topology | Multi-line, central model registry | Versioned rollout, fleet config, central audit and monitoring |
+| Compliance | Image retention, PLC owns interlocks, GxP / 21 CFR Part 11 | Immutable audit trail, e-signatures, validation lifecycle |
+
+---
+
+## 2. Reality check: "zero false accepts" needs redefining
+
+This is the most important sentence in the document: **zero false accepts cannot be demonstrated with a few hundred images.** With zero escapes observed in *n* contaminated test units, the one-sided 95% upper confidence bound on the escape rate is approximately `3/n` (the rule of three).
+
+| Evidence | Claim you can defensibly make |
+|---|---|
+| 0 escapes in 300 contaminated units | Escape rate < ~1% at 95% confidence |
+| 0 escapes in 3,000 contaminated units | Escape rate < ~0.1% at 95% confidence |
+| 0 escapes in 30,000 contaminated units | Escape rate < ~0.01% at 95% confidence |
+
+A few hundred *total* images almost certainly contain far fewer than 300 contaminated units. Therefore:
+
+1. The literal claim "zero false accepts" is replaced with a **cost-weighted escape-rate target plus a confidence bound** agreed by QA (proposed default: < 0.1% at 95% confidence).
+2. Until the locked test set is large enough, the system runs in **shadow mode**: it decides but does not own the reject; every unit gets human disposition. Shadow data becomes the test set.
+3. In production the PLC is configured **fail-closed**: any vision fault, stale decision, or unknown result triggers reject + alarm. Safety interlocks remain entirely with the PLC.
+
+This keeps the business intent ("never knowingly ship a contaminated unit") while making the claim auditable rather than rhetorical.
+
+---
+
+## 3. System topology
+
+```
+                         OT network (isolated VLAN)
+ ┌──────────────────────────────────────────────────────────────────┐
+ │ Line N edge node (x86 + NVIDIA GPU)                              │
+ │                                                                  │
+ │  Hikvision GigE cam  ──trigger/strobe──▶  Acquisition service    │
+ │        ▲                                      │                  │
+ │   photoelectric /                             ▼                  │
+ │   encoder sensor                        Preprocess + tiling      │
+ │                                               │                  │
+ │                                               ▼                  │
+ │                                   Paddle Inference + TensorRT    │
+ │                                               │                  │
+ │                                               ▼                  │
+ │                                  Patch aggregation + anomaly gate│
+ │                                               │                  │
+ │                                               ▼                  │
+ │                                     Unit decision (PASS/FAIL)    │
+ │                                      │              │            │
+ │                          Modbus TCP  │              │ journal    │
+ │                                      ▼              ▼            │
+ │                             PLC (safety owner)  Local archive    │
+ │                                      │                           │
+ │                                      ▼                           │
+ │                              Reject actuator                     │
+ └──────────────────────────────────────────────────────────────────┘
+                    │ gRPC + object storage (firewalled)
+                    ▼
+ ┌──────────────────────────────────────────────────────────────────┐
+ │ Central control plane                                            │
+ │  Model registry │ Config + e-sign │ Audit trail │ Fleet monitor  │
+ │  Image / decision archive │ Prometheus + Grafana                 │
+ └──────────────────────────────────────────────────────────────────┘
+```
+
+Boundary rule: the edge node can propose a decision; only the PLC can actuate. The edge node never writes to safety interlocks.
+
+---
+
+## 4. Unit lifecycle — one trip through the system
+
+1. Photoelectric sensor detects a unit and issues a hardware trigger to camera and strobe. Camera captures one frame; PLC increments `sequence_id`.
+2. Acquisition service reads the frame via Hikvision MVS SDK, tags it with `sequence_id` and monotonic timestamp, pushes it into a bounded ring buffer. Basic image-quality checks (blur, clipping, exposure) run here.
+3. Preprocessor applies ROI crop, illumination normalisation, and overlapping tiling (e.g. 2448×2048 frame → 4×4 tiles with 15% overlap).
+4. Inference service runs the patch classifier on all tiles as one batch, and computes an anomaly score per tile from patch embeddings.
+5. Aggregator reduces tile scores to a unit decision: PASS only if max contamination probability, max surface-flaw probability, and max anomaly score are all below their frozen thresholds. Top-K suspicious tiles are retained with the record.
+6. Decision publisher writes `sequence_id`, decision, confidence, model version, and timestamp into the PLC Modbus register block, then waits for an acknowledgement.
+7. PLC maps `sequence_id` to its reject shift register and actuates at the reject station after a fixed distance delay. Vision is not in the actuation path.
+8. Image, tiles, scores, decision, model version, thresholds, PLC ack, and any operator override are appended to the local journal and uploaded asynchronously to the central archive.
+9. Central services record an audit event, update fleet metrics, and retain the record under the configured SOP.
+
+If step 6 misses `T_decision` (proposed 500 ms) or the heartbeat goes stale (proposed 2 s), the PLC treats the unit as UNKNOWN → reject + alarm. No silent pass on failure.
+
+---
+
+## 5. Vision pipeline design
+
+### 5.1 Acquisition and lighting
+
+- Camera: Hikvision GigE Vision industrial camera, monochrome, global shutter. Exact model, lens, and working distance are open decisions (see §13).
+- Trigger: hardware trigger from photoelectric sensor or encoder; camera exposure and LED strobe driven from the same edge. Software triggering is explicitly out of scope — it is not deterministic enough.
+- Lighting: strobe LED dome/ring, diffuse. Lighting control is part of the measurement system, not an accessory; lighting drift is the number-one source of field failures.
+- Acquisition wrapper responsibilities: SDK lifecycle, retry on transient GigE errors, frame buffering, `sequence_id` tagging, exposure/blur QC, and a simulator mode for development without hardware.
+
+### 5.2 Why tiling, given a unit-level output
+
+A single downscaled full-frame image can erase a 10-pixel contaminant. Tiling keeps the target visible to the network while the external contract stays PASS/FAIL. It also gives the anomaly branch clean product patches to learn from and gives QA annotated locations for root-cause work without promising a pixel-mask product feature.
+
+### 5.3 Model strategy
+
+Hybrid, deliberately conservative:
+
+| Branch | Role | Technology |
+|---|---|---|
+| Supervised patch classifier | Known contamination + surface flaws | PaddleClas, ImageNet-pretrained PP-LCNetV2 / MobileNetV3-small backbone, fine-tuned on tiles |
+| Anomaly gate | Previously unseen contamination types | kNN in penultimate-layer embedding space, fitted on defect-free product tiles only |
+| Aggregator | Unit decision from tile scores | Max-pooling + frozen thresholds; top-K tiles retained |
+
+- Two heads or two fine-tunes: one for contamination, one for surface flaws, so thresholds can be tuned independently.
+- Thresholds are calibrated on validation data, frozen before the locked test set is opened, and changeable only through an e-signed promotion.
+- Inference: Paddle Inference C++ API, TensorRT FP16, engine built at startup and cached, warmup before the line starts, batch = tile count.
+- Deployment path: training is Python/PaddleClas; production inference uses the native C++ API (`paddle::AnalysisConfig` → `CreatePredictor` → `GetInput`/`Run`/`GetOutput`). `src/edge/PaddleInferenceBackend.cpp` implements this behind `IInference`. Enable with `-DEDGE_WITH_PADDLE=ON -DPADDLE_ROOT=<paddle_inference root>`. With the option off, a stub throws a clear error so the simulator build stays self-contained.
+- Model contract: exported directory contains `model.pdmodel` + `model.pdiparams`; one float input shape `[batch, 1, H, W]` normalised to 0..1; one output `[batch, 3]` ordered contamination, flaw, anomaly. Any different output layout requires adapting the backend.
+- Anomaly branch is advisory at first: it can only downgrade PASS→FAIL, never FAIL→PASS.
+
+Rationale: supervised classification alone will miss contamination types absent from the training set. The anomaly gate closes that gap without requiring labels for every possible contaminant.
+
+### 5.4 Latency budget (design point: 60 units/min)
+
+| Stage | Budget |
+|---|---|
+| Trigger → exposure → readout → GigE transfer | ~110 ms |
+| ROI, normalisation, tiling | ~40 ms |
+| Patch inference, 16 tiles, TensorRT FP16 | ~120 ms |
+| Aggregation and thresholding | ~5 ms |
+| Modbus write + ack | ~20 ms |
+| **Total** | **~295 ms** |
+| **Allowed** | **~1000 ms** |
+
+Approximately 3× headroom absorbs GPU contention, network upload, and future model growth. Queue backpressure policy: if the decision queue cannot keep up, the oldest undecided unit is marked UNKNOWN and rejected — never silently passed.
+
+---
+
+## 6. PLC / reject contract
+
+**Ownership:** Controls team owns safety interlocks, reject timing, and ejector actuation. Vision provides a tagged recommendation and health state. This is non-negotiable in the architecture.
+
+**Register block (sketch, to be confirmed with PLC make/model):**
+
+| Register | Type | Meaning |
+|---|---|---|
+| 40001 | uint32 | `sequence_id` from the trigger sensor |
+| 40002 | uint16 | Decision: 0 PASS, 1 FAIL, 2 UNKNOWN/FAULT |
+| 40003 | uint16 | Confidence, scaled 0–10000 |
+| 40004 | uint16 | Model version ID |
+| 40005 | uint32 | Vision timestamp (epoch ms) |
+| 40006 | uint16 | Heartbeat toggle |
+| 40007 | uint16 | Decision checksum / sequence continuity |
+| 40008 | uint16 | Acknowledge from PLC |
+
+**Timing rules**
+
+- Vision must publish within `T_decision` = 500 ms of the trigger; late decisions are discarded as UNKNOWN.
+- Heartbeat toggles every 500 ms; stale > 2 s raises a line alarm.
+- PLC maintains a shift register indexed by sensor counts and fires the reject at a fixed distance delay. Vision does not control the actuator directly.
+- Modbus TCP has no authentication. The network is an isolated OT VLAN with firewall rules; no internet route. This is a compensating control, not a security claim.
+
+---
+
+## 7. Edge software architecture
+
+Language/runtime: C++17 for all edge services (matches repository intent and the Paddle Inference C++ API); Python 3.10+ for training. Threads, not processes, for the hot path; process boundaries only where crash isolation is worth it.
+
+| Module | Responsibility |
+|---|---|
+| `camera/` | Hikvision MVS SDK wrapper, trigger/strobe, frame QC, simulator |
+| `preprocess/` | ROI, normalisation, tiling, batch assembly |
+| `inference/` | Paddle Inference session, TensorRT engine, warmup, patch scoring |
+| `aggregation/` | Anomaly gate, thresholding, top-K retention, unit decision |
+| `decision/` | Ordered queue keyed by `sequence_id`, deadline enforcement |
+| `plc/` | Modbus TCP client, register map, ack, watchdog, fail-closed |
+| `journal/` | Append-only decision log, local image ring buffer, retention |
+| `uplink/` | gRPC client, async upload with backpressure and retry |
+| `hmi/` | Local operator view, review queue, e-signed overrides |
+| `common/` | Config, structured logging, metrics, NTP time sync, health |
+
+Failure modes are explicit: camera disconnect → line alarm + fail-closed; GPU OOM → fall back to smaller batch, then UNKNOWN; uplink outage → local journal absorbs, upload resumes; PLC unreachable → UNKNOWN and alarm, never PASS.
+
+---
+
+## 8. Central control plane
+
+- **Model registry:** immutable artifacts with version, training data hash, metrics report, and approval metadata.
+- **Promotion states:** `DEVELOPED → VALIDATED (e-signed) → SHADOW → CANARY → ACTIVE → DEPRECATED`. Edge nodes keep the last two approved models for rollback.
+- **Config service:** per-line thresholds and ROI, always bounded by the e-signed approved range.
+- **Audit service:** append-only, hash-chained records of every model promotion, threshold change, override, and decision release.
+- **Archive:** images + decision records retained under the SOP (retention period is an open decision).
+- **Monitoring:** Prometheus metrics — units/min, decision latency p50/p99, PASS/FAIL/UNKNOWN mix, anomaly-score distribution, Modbus errors, camera QC failures, active model version. Grafana dashboards and alert rules per line.
+- **Transport:** gRPC/protobuf for edge↔central RPC; S3-compatible object storage for images and artifacts. MQTT is not required for this scope.
+
+---
+
+## 9. GxP / 21 CFR Part 11 controls
+
+| Requirement | Implementation |
+|---|---|
+| Audit trail | Append-only, hash-chained, tamper-evident; no delete path in the application |
+| Time sync | NTP/PTP to a validated time source across all edge nodes and central services |
+| Electronic signatures | Required for model promotion, threshold change, and record release; signature binds user, meaning, timestamp |
+| Access control | Role-based: operator, reviewer, QA, administrator; least privilege |
+| Data integrity | ALCOA+ — attributable, legible, contemporaneous, original, accurate, complete, consistent, enduring, available |
+| Record linkage | Image ↔ `sequence_id` ↔ model version ↔ thresholds ↔ PLC ack ↔ operator action |
+| Validation lifecycle | IQ (installation), OQ (operational), PQ (performance) protocols, executed and approved before production use |
+| Backup/restore | Tested restore procedure; archive immutability enforced at storage layer |
+
+The system is advisory to the PLC, which keeps its own validated safety logic. Partitioning the validation boundary this way keeps the vision release cycle tractable.
+
+---
+
+## 10. Data strategy with a few hundred images
+
+1. **Audit gate before modeling.** Label-consistency check (two annotators, Cohen's kappa), duplicate/near-duplicate detection, per-lot metadata, class counts, and image-quality screening. No training until this passes.
+2. **Split by production lot and time, never randomly.** Random splits leak near-identical frames from the same run and produce fantasy metrics. Locked test set comes from independent production days.
+3. **Augmentation:** photometric (brightness, contrast, gamma, colour jitter to simulate lighting drift), geometric (flip, rotation, scale), random erasing, and copy-paste contamination synthesis using a small curated defect-patch bank.
+4. **Hard negatives:** clean units that look defective — residue, shadows, wrinkles, reflections. These dominate real false rejects.
+5. **Anomaly baseline:** fit on defect-free tiles only; never include defects in the normal model.
+6. **Active learning:** uncertainty sampling and reviewer queue. Shadow-mode dispositions are the highest-value new labels.
+7. **Retraining cadence:** scheduled, triggered by drift alerts or by accumulation of reviewed edge cases; every release repeats §11.
+
+---
+
+## 11. Acceptance and validation protocol
+
+- **Primary metric:** escape rate (false accept), reported with a one-sided 95% confidence bound.
+- **Secondary metric:** false reject rate, with an agreed economic ceiling (open decision — proposed default ≤ 2%).
+- **Internal diagnostics:** patch-level accuracy and localization agreement, tracked but not part of the external contract.
+- **Test set:** independent lots, production-representative lighting and products, includes adversarial cases (lighting drift, lens contamination, residue).
+- **Sign-off:** QA + Controls + Data Science, e-signed. Thresholds frozen before the test set is opened.
+- **Shadow gate:** mandatory before any production authority. Duration set by the time needed to accumulate the agreed number of contaminated test units.
+
+---
+
+## 12. Proposed repository layout
+
+```
+edge-ai/
+├── CMakeLists.txt                  # C++17 build; EDGE_BUILD_TESTS option
+├── configs/edge_node.example.ini   # simulator configuration
+├── include/edge/                   # public headers: types, interfaces, modules, backends
+├── src/edge/                       # implementations + simulator backends
+├── apps/edge_inspector/main.cpp    # runnable edge node entrypoint
+├── tests/                          # CTest suite (preprocessor, aggregator, pipeline, config, journal)
+├── docs/                           # this document, PLC register map, model card, validation protocols
+├── training/                       # PLANNED: PaddleClas dataset audit, train, export, evaluate
+├── central/                        # PLANNED: registry, config, audit, archive, monitoring
+└── deploy/                         # PLANNED: Docker Compose / systemd / fleet config
+```
+
+Implemented so far: Phase 2 simulator-driven edge skeleton. The camera, inference, and PLC backends are interfaces with `sim` implementations selected by configuration; real Hikvision MVS, Paddle Inference C++, and libmodbus backends plug in behind the same interfaces. The simulated camera generates deterministic contamination and surface-flaw frames, so the full PASS/FAIL path is testable without hardware.
+
+---
+
+## 13. Architecture decisions and open questions
+
+**Decisions made here**
+
+| ID | Decision | Reason |
+|---|---|---|
+| ADR-001 | Unit PASS/FAIL externally, tiled patch inference internally | Keeps the PLC contract simple, retains root-cause data |
+| ADR-002 | Supervised classifier + anomaly gate | Covers contamination classes with no training examples |
+| ADR-003 | Fail-closed on any vision fault; PLC owns interlocks | Matches "never ship contaminated" and compliance boundary |
+| ADR-004 | C++17 edge, Paddle Inference C++ + TensorRT; Python training | Performance plus repository intent |
+| ADR-005 | E-signed, staged model promotion with rollback | GxP and multi-line safety |
+| ADR-006 | Lot/time-based splits, locked test set | Prevents leakage-driven false confidence |
+
+**Open decisions blocking implementation**
+
+| # | Question | Owner | Proposed default |
+|---|---|---|---|
+| 1 | Exact camera model, lens, working distance, resolution | Vision engineer | 5 MP mono global shutter, GigE, to be sized by field of view |
+| 2 | Belt speed, reject-station distance, `T_decision` | Controls | 500 ms, confirmed by physical layout |
+| 3 | PLC make/model and register base address | Controls | Register block §6 as starting point |
+| 4 | Concrete escape-rate target and false-reject ceiling | QA + Production | < 0.1% @ 95% confidence; ≤ 2% false reject |
+| 5 | Image retention period and archive medium | QA / IT | Per SOP, propose 12 months, immutable object storage |
+| 6 | MES/eBR integration scope and interface | IT | Out of current scope; keep record schema exportable |
+| 7 | Nominal lighting wavelength and strobe geometry | Vision engineer | Diffuse white LED strobe, confirmed by lab trial |
+| 8 | Is unlabeled production imagery available for pretraining? | Data Science | Assume yes; collect during shadow mode |
+
+---
+
+## 14. Risks
+
+| Risk | Mitigation |
+|---|---|
+| Severe class imbalance, few defects | Copy-paste synthesis, hard-negative mining, anomaly gate, confidence-bound reporting |
+| Lighting drift across shifts/lines | Strobe control, photometric augmentation, drift alerts on anomaly-score distribution |
+| Label subjectivity on surface flaws | Two-annotator agreement gate, explicit labeling guide, adjudication |
+| Domain shift between lines | Per-line shadow validation before activation; central registry tracks lineage |
+| GxP validation burden | Advisory boundary, hash-chained audit, IQ/OQ/PQ protocols from day one |
+| Modbus exposure | Isolated OT VLAN, no authentication assumed, firewall rules |
+| Reject timing drift | PLC-owned shift register, `sequence_id` continuity checks, distance-based commissioning test |
+| False rejects eroding yield | False-reject ceiling as a sign-off criterion, not an afterthought |
+
+---
+
+## 15. Phased roadmap
+
+| Phase | Gate to exit |
+|---|---|
+| 0 — Data audit and measurement setup | Label consistency passes; collection rig and lighting fixed; data audit report approved |
+| 1 — Offline model baseline | Locked test set defined; metrics with confidence bounds; thresholds frozen; model card drafted |
+| 2 — Edge scaffold with simulators | Camera simulator + Modbus simulator; unit/integration/HIL tests green; shadow mode running on one line |
+| 3 — Real camera and PLC integration | Latency budget met; fail-closed behavior proven by fault injection; local HMI and journal verified |
+| 4 — GxP and central control plane | Audit trail, e-sign, retention, monitoring, staged rollout, IQ/OQ/PQ executed |
+| 5 — Multi-line scale and MES linkage | Second line activated via registry; active learning loop running; MES interface if in scope |
+
+Next action after sign-off: resolve open decisions 1–5, then implement Phase 0 and Phase 2 scaffolding in parallel (data audit tooling and simulator-driven edge skeleton) so hardware wait time is not wasted.

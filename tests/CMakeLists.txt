@@ -1,0 +1,12 @@
+function(edge_add_test name)
+    add_executable(${name} ${name}.cpp)
+    target_link_libraries(${name} PRIVATE edge_core)
+    add_test(NAME ${name} COMMAND ${name})
+endfunction()
+
+edge_add_test(test_preprocessor)
+edge_add_test(test_aggregator)
+edge_add_test(test_pipeline)
+edge_add_test(test_config)
+edge_add_test(test_journal)
+edge_add_test(test_http)
