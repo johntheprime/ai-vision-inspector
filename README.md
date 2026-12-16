@@ -1,5 +1,7 @@
 # Edge AI defect inspection system
 
+中文版本：[README.zh-CN.md](README.zh-CN.md)
+
 Industrial-grade production-line inspection for food/pharma: triggered industrial cameras capture frames, a C++ edge service runs PaddlePaddle inference locally, and a PLC owns the physical reject. A Vue3 dashboard is served on the LAN through nginx, and decisions are persisted to PostgreSQL.
 
 > Status: Phase 2 scaffold. Simulator backends run end-to-end without hardware; real Hikvision MVS, Paddle Inference C++, and libpq backends are compile-gated until their SDKs are present on the target.
@@ -73,6 +75,6 @@ Vision proposes a decision; the PLC owns all safety interlocks and reject timing
 
 ## Documentation and contributing
 
-See `docs/ARCHITECTURE.md`, `docs/DEPLOYMENT.md`, `docs/FEATURE_REQUEST.md`, `docs/BUG_REPORT.md`, and `AGENTS.md`.
+See `docs/ARCHITECTURE.md`, `docs/DEPLOYMENT.md`, `docs/FEATURE_REQUEST.md`, `docs/BUG_REPORT.md`, and `AGENTS.md`. Each has a Simplified Chinese counterpart with a `.zh-CN.md` suffix.
 
 MIT licensed — see `LICENSE`.

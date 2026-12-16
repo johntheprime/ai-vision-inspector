@@ -1,5 +1,7 @@
 # Feature request
 
+中文版本：[FEATURE_REQUEST.zh-CN.md](FEATURE_REQUEST.zh-CN.md)
+
 Copy this template into a new issue or file under `docs/requests/`.
 
 ## Summary

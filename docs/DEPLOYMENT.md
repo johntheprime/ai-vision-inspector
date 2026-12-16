@@ -1,5 +1,7 @@
 # Deployment
 
+中文版本：[DEPLOYMENT.zh-CN.md](DEPLOYMENT.zh-CN.md)
+
 ## Topology
 
 ```mermaid

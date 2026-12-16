@@ -1,5 +1,7 @@
 # Bug report
 
+中文版本：[BUG_REPORT.zh-CN.md](BUG_REPORT.zh-CN.md)
+
 Copy this template into a new issue or file under `docs/requests/`.
 
 ## Summary

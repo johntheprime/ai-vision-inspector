@@ -2,6 +2,8 @@
 
 These rules apply to any agent working in this repository.
 
+中文版本：[AGENTS.zh-CN.md](AGENTS.zh-CN.md)
+
 ## Repository safety
 
 - Never delete, move, or rewrite `.git/`. The history is the project's memory.
@@ -9,6 +11,7 @@ These rules apply to any agent working in this repository.
 - Commit each logical feature, edit, or fix separately with a descriptive message. Do not batch unrelated changes.
 - Every commit message MUST start with a conventional prefix: `feat:`, `fix:`, `docs:`, `chore:`, `refactor:`, `test:`, `build:`, or `perf:`. This is a permanent project rule.
 - Do not overwrite `.workbuddy/` memory files; append where required.
+- Documentation is bilingual: every root-level or `docs/` document has a `*.zh-CN.md` counterpart. Keep both versions in sync in the same change.
 
 ## Architecture invariants
 
@@ -23,5 +26,5 @@ These rules apply to any agent working in this repository.
 1. Read `docs/ARCHITECTURE.md` before changing interfaces.
 2. Keep the default (no SDK) build green: `cmake -S . -B build && cmake --build build -j4`.
 3. Run `ctest --test-dir build --output-on-failure`.
-4. Update docs when behavior or contracts change.
+4. Update docs when behavior or contracts change, in both English and Chinese.
 5. Commit only source, config, and docs; verify with `git status` that no artifacts are staged.

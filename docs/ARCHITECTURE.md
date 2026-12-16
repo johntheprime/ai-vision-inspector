@@ -1,5 +1,7 @@
 # AI 识别系统 / Defect Inspection System — Architecture v0.1
 
+中文版本：[ARCHITECTURE.zh-CN.md](ARCHITECTURE.zh-CN.md)
+
 | | |
 |---|---|
 | Status | Draft for review — no implementation started |
