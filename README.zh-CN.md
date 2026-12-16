@@ -78,6 +78,6 @@ docs/          架构、部署、申请模板
 
 ## 文档与贡献
 
-参见 `docs/ARCHITECTURE.zh-CN.md`、`docs/DEPLOYMENT.zh-CN.md`、`docs/FEATURE_REQUEST.zh-CN.md`、`docs/BUG_REPORT.zh-CN.md` 与 `AGENTS.zh-CN.md`。
+参见 `docs/ARCHITECTURE.zh-CN.md`、`docs/DEPLOYMENT.zh-CN.md`、`docs/DATASET.zh-CN.md`、`docs/FEATURE_REQUEST.zh-CN.md`、`docs/BUG_REPORT.zh-CN.md` 与 `AGENTS.zh-CN.md`。
 
 采用 MIT 许可证——参见 `LICENSE`（中文参考译文见 `LICENSE.zh-CN.md`）。

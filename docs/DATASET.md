@@ -1,0 +1,50 @@
+# Synthetic defect dataset
+
+中文版本：[DATASET.zh-CN.md](DATASET.zh-CN.md)
+
+## Purpose
+
+`training/generate_defects.py` produces small grayscale inspection images for **smoke-testing the Paddle model and inference path** before real line images exist. It uses only the Python standard library (no Pillow, NumPy or OpenCV required) and writes 8-bit grayscale PNGs that match the runtime contract: `[batch, 1, H, W]` normalised to 0–1.
+
+## Reference photos
+
+The defect appearances were researched from public industrial datasets; **no source image is copied or redistributed**:
+
+- DairyFusion AI yoghurt-cup defect dataset — dust particle, hair, eyelash, insect, plastic particle, residue, water bubble, over/underfill. CC BY-SA 4.0. <https://www.kaggle.com/datasets/chavidubandara/dairyfusion-ai-yoghurt-cup-defect-dataset>
+- NEU / NEU-DET surface defect database — crazing, inclusion, patches, pitted surface, rolled-in scale, scratches, with bounding-box annotations. <http://faculty.neu.edu.cn/songkechen/zh_CN/zdylm/263270>
+- MVTec AD / VisA surface-damage examples on food bottles and tablets, used only to characterise how contamination and dents appear on labels.
+
+## Generate
+
+```bash
+python3 training/generate_defects.py --count 100 --clean 20
+# deterministic: --seed 20261216 (default)
+# other sizes: --width 640 --height 480
+# output dir: --out training/generated
+```
+
+The default run produced 100 defective images (66 contamination, 34 surface flaw) plus 20 clean hard negatives, spanning twelve defect types: dust, hair, fiber, insect, residue, water bubble, scratch, dent, crazing, pitting, patch and inclusion.
+
+## Output
+
+```
+training/generated/
+├── contamination_0000.png   # 8-bit grayscale, 640x480
+├── flaw_0003.png
+├── clean_0000.png
+└── manifest.json            # ground truth for evaluation
+```
+
+Each manifest entry records `file`, `label` (`contamination` / `flaw` / `clean`), `unit_pass`, and a `defects` list with `type`, `bbox_xywh` and `severity`. Bounding boxes are in source-image pixels and can be transformed into tile coordinates by the same tiling used in `Preprocessor`.
+
+## Feeding Paddle inference
+
+1. Read a PNG as a single-channel array, resize to the exported model's `H × W` (or tile it with the production stride), and divide by 255.
+2. Build a float32 input `[1, 1, H, W]`; batch multiple tiles as `[batch, 1, H, W]`.
+3. The model output `[batch, 3]` is contamination / flaw / anomaly. Compare against `manifest.json` for a smoke test; do **not** use synthetic images for acceptance sign-off.
+
+`generated/` is ignored by git: it is reproducible output, not source. Commit the generator, not the images.
+
+## Limits
+
+Synthetic textures cannot reproduce real lighting drift, residue chemistry, or the full range of contamination shapes. This dataset is useful for pipeline wiring, augmentation development and threshold sanity checks. Production metrics still require locked, production-representative lots as described in `docs/ARCHITECTURE.md` §10–§11.
