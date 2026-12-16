@@ -1,6 +1,6 @@
 # Agent instructions
 
-These rules apply to any agent working in this repository.
+These rules apply to Claude Code and any other agent working in this repository.
 
 中文版本：[AGENTS.zh-CN.md](AGENTS.zh-CN.md)
 
@@ -10,7 +10,7 @@ These rules apply to any agent working in this repository.
 - Never commit generated artifacts: `build*/`, `frontend/dist/`, `frontend/node_modules/`, `*.o`, `*.a`, journals, test fixtures. Keep `.gitignore` authoritative.
 - Commit each logical feature, edit, or fix separately with a descriptive message. Do not batch unrelated changes.
 - Every commit message MUST start with a conventional prefix: `feat:`, `fix:`, `docs:`, `chore:`, `refactor:`, `test:`, `build:`, or `perf:`. This is a permanent project rule.
-- Do not overwrite `.workbuddy/` memory files; append where required.
+- Keep local agent memory append-only; never overwrite it.
 - Documentation is bilingual: every root-level or `docs/` document has a `*.zh-CN.md` counterpart. Keep both versions in sync in the same change.
 
 ## Architecture invariants

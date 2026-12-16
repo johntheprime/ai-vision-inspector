@@ -1,6 +1,6 @@
 # 智能体工作规范
 
-以下规则适用于在本仓库中工作的任何智能体。
+以下规则适用于 Claude Code 及在本仓库中工作的其他智能体。
 
 English version: [AGENTS.md](AGENTS.md)
 
@@ -10,7 +10,7 @@ English version: [AGENTS.md](AGENTS.md)
 - 绝不提交生成物：`build*/`、`frontend/dist/`、`frontend/node_modules/`、`*.o`、`*.a`、运行日志、测试夹具。以 `.gitignore` 为准。
 - 每个逻辑上的功能、修改或修复单独提交，并使用描述性的提交信息。不要把无关变更混在一起。
 - 每条提交信息必须以约定式前缀开头：`feat:`、`fix:`、`docs:`、`chore:`、`refactor:`、`test:`、`build:`、`perf:`。这是项目的永久规则。
-- 不要覆写 `.workbuddy/` 中的记忆文件；需要时追加写入。
+- 本地智能体记忆文件只可追加，不可覆写。
 - 文档为双语：根目录下及 `docs/` 中的每份文档都有对应的 `*.zh-CN.md` 文件。每次变更必须同步更新两个版本。
 
 ## 架构不变量
