@@ -45,6 +45,46 @@ Each manifest entry records `file`, `label` (`contamination` / `flaw` / `clean`)
 
 `generated/` is ignored by git: it is reproducible output, not source. Commit the generator, not the images.
 
+## Simulated juice-packaging captures
+
+A second, more realistic toolchain simulates a fixed overhead camera photographing juice cartons into a watched directory. It needs Pillow and NumPy (installed in `training/.venv`) and models the production variations that matter to vision: product size, angle, in-frame position, deformation, barrel/pincushion distortion, colour/lighting drift, Gaussian blur and JPEG compression. A configurable share of units carry dark foreign-material or surface-crease defects with ground-truth bounding boxes.
+
+```bash
+# one-off environment (git-ignored)
+python3 -m venv training/.venv
+training/.venv/bin/pip install paddlepaddle==2.6.2 pillow numpy
+
+training/.venv/bin/python training/make_base_image.py        # clean 640x480 carton
+training/.venv/bin/python training/capture_simulator.py \
+    --count 120 --defect-rate 0.35 --out training/capture/incoming
+```
+
+Each capture is a 640×480 JPEG plus one `manifest.jsonl` record with `file`, `label`, `camera`, `camera_position`, the applied `variation` values, `compression_quality` and `defects[].bbox`. The watched directory is the integration seam: point a capture service or the inference script at it.
+
+### Train a real PP-LCNetV2 model
+
+`training/pplcnet_v2.py` reimplements the PaddleClas PP-LCNetV2_base topology (Apache-2.0, PaddlePaddle Authors) without copying upstream source. `training/train_inspection_model.py` trains a width-scaled variant on **native-resolution tiles taken from the exact inference grid** — whole-frame downsampling erases the small defects — and exports a static graph for Paddle Inference C++:
+
+```bash
+training/.venv/bin/python training/train_inspection_model.py \
+    --data training/capture/incoming --output models/inspection \
+    --epochs 12 --scale 0.5 --tile-size 224 --stride 112
+```
+
+Exported contract: input `image` `[batch,1,224,224]` normalised to 0–1, output `[batch,3]` = contamination / flaw / anomaly probabilities. `stride` must equal the C++ `[preprocess] stride` and the inference script's stride; off-grid tiles were never labelled in training. `models/`, checkpoints and the venv are git-ignored — commit scripts, never models.
+
+### Score fresh captures
+
+```bash
+training/.venv/bin/python training/infer_capture_dir.py \
+    --input training/capture/incoming --model models/inspection \
+    --output training/capture/decisions.jsonl --mkldnn
+```
+
+The script tiles each unit on the same grid, takes the per-class max over tiles, applies thresholds, and reports inspection metrics against the manifest: **false accepts** (defective units declared PASS — the dangerous error) and **false rejects** (clean units declared FAIL). Only files listed in `manifest.jsonl` are scored, so stale captures in the watched directory are ignored. With `--poll-seconds > 0` it keeps watching for new images, mirroring the edge service loop.
+
+Reference result on the 120-unit synthetic set (scale 0.5, 12 epochs, best val loss 0.129): 33 true fails, 3 false accepts (tiny flaws), 84 true passes, 0 false rejects. The misses overlap clean-unit scores; no threshold separates them on this synthetic set. This is a pipeline proof, **not** an acceptance result.
+
 ## Limits
 
-Synthetic textures cannot reproduce real lighting drift, residue chemistry, or the full range of contamination shapes. This dataset is useful for pipeline wiring, augmentation development and threshold sanity checks. Production metrics still require locked, production-representative lots as described in `docs/ARCHITECTURE.md` §10–§11.
+Synthetic textures cannot reproduce real lighting drift, residue chemistry, or the full range of contamination shapes. These datasets are useful for pipeline wiring, augmentation development and threshold sanity checks. Production metrics still require locked, production-representative lots as described in `docs/ARCHITECTURE.md` §10–§11.

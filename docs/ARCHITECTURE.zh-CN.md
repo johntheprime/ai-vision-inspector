@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| 状态 | 实现进行中 — 阶段 2 已完成；阶段 3 各后端代码已完成，待现场 SDK 验证；阶段 0/1/4/5 部分推进 |
-| 版本 | v0.2（实现进度见 §16） |
-| 日期 | 2026-12-16 |
+| 状态 | 实现进行中 — 阶段 2 已完成；阶段 3 各后端代码已完成，待现场 SDK 验证；阶段 1 已在合成采集图上训练出冒烟模型；阶段 0/4/5 部分推进 |
+| 版本 | v0.3（实现进度见 §16） |
+| 日期 | 2026-12-17 |
 | 范围 | 多产线食品/药品生产检测，中央模型管理 |
 | 决策责任人 | 生产 + 质量保障 + 控制工程 + 数据科学（联合签批） |
 
@@ -151,8 +151,8 @@ flowchart LR
 - 两个输出头或两次微调：一个针对污染物，一个针对表面瑕疵，以便独立调阈值。
 - 阈值在验证数据上标定，在锁定测试集开封前冻结；只能通过电子签名的发布流程修改。
 - 推理：Paddle Inference C++ API，TensorRT FP16，引擎在启动时构建并缓存，产线启动前预热，批次大小 = 图块数量。
-- 部署路径：训练使用 Python/PaddleClas；生产推理使用原生 C++ API（`paddle::AnalysisConfig` → `CreatePredictor` → `GetInput`/`Run`/`GetOutput`）。`src/edge/PaddleInferenceBackend.cpp` 在 `IInference` 后实现该路径。通过 `-DEDGE_WITH_PADDLE=ON -DPADDLE_ROOT=<paddle_inference root>` 启用。选项关闭时，桩实现抛出明确错误，使模拟器构建保持自包含。
-- 模型约定：导出目录包含 `model.pdmodel` + `model.pdiparams`；一个浮点输入 `[batch, 1, H, W]` 归一化到 0..1；一个输出 `[batch, 3]`，顺序为污染物、瑕疵、异常。输出布局不同则需要适配后端。
+- 部署路径：训练使用 Python/Paddle（PP-LCNetV2 结构由 `training/pplcnet_v2.py` 独立复现）；生产推理使用原生 C++ API（`paddle::AnalysisConfig` → `CreatePredictor` → `GetInput`/`Run`/`GetOutput`）。`src/edge/PaddleInferenceBackend.cpp` 在 `IInference` 后实现该路径。通过 `-DEDGE_WITH_PADDLE=ON -DPADDLE_ROOT=<paddle_inference root>` 启用。选项关闭时，桩实现抛出明确错误，使模拟器构建保持自包含。
+- 模型约定：导出目录包含 `model.pdmodel` + `model.pdiparams`；一个浮点输入 `[batch, 1, H, W]` 归一化到 0..1；一个输出 `[batch, 3]`，顺序为污染物、瑕疵、异常。输出布局不同则需要适配后端。训练与 C++ 的 `[preprocess] stride` 必须使用同一图块网格（当前为 224 图块 / 112 步长），保证运行时遇到的每个图块在训练中都已被标注。
 - 异常分支初期仅提供建议：只能将 PASS 降级为 FAIL，绝不能将 FAIL 升级为 PASS。
 
 理由：仅靠监督分类会漏掉训练集中不存在的污染物类型。异常分支在没有为每种污染物标注的情况下弥补这一缺口。
@@ -294,7 +294,7 @@ edge-ai/
 └── deploy/                         # nginx 配置与 nginx + PostgreSQL 的 docker-compose
 ```
 
-当前实现中，相机、推理、PLC 与日志后端均为接口，并通过配置选择 `sim`/文件实现；真实的海康威视 MVS、Paddle Inference C++、libmodbus 与 PostgreSQL 后端插入到相同接口之后。模拟相机会生成确定性的污染物与表面瑕疵图像，因此无需硬件即可测试完整的 PASS/FAIL 路径。各组件的当前状态见 §16；`training/` 现包含数据集生成器（PaddleClas 训练/导出阶段仍为待办）。
+当前实现中，相机、推理、PLC 与日志后端均为接口，并通过配置选择 `sim`/文件实现；真实的海康威视 MVS、Paddle Inference C++、libmodbus 与 PostgreSQL 后端插入到相同接口之后。模拟相机会生成确定性的污染物与表面瑕疵图像，因此无需硬件即可测试完整的 PASS/FAIL 路径。各组件的当前状态见 §16。`training/` 现包含数据集生成器、果汁包装采集模拟器、自包含的 PP-LCNetV2 实现、训练/导出脚本和目录推理打分器；本地已有导出的冒烟模型（git 忽略，绝不提交）。
 
 ---
 
@@ -352,11 +352,11 @@ edge-ai/
 | 4 — GxP 与中央控制面 | 审计链、电子签名、留存、监控、分阶段发布、IQ/OQ/PQ 执行 |
 | 5 — 多产线扩展与 MES 对接 | 通过注册中心激活第二条产线；主动学习循环运行；范围内的 MES 接口 |
 
-**当前进度：** 阶段 2 已完成（模拟器驱动的边缘骨架、HTTP 服务、Vue3 看板、日志）。阶段 3 各后端代码已完成，但需在现场完成 SDK/PLC 验证。合成数据集生成器覆盖了阶段 0 的冒烟测试部分；真实数据审计关口与阶段 1 离线模型基线尚未开始。
+**当前进度：** 阶段 2 已完成（模拟器驱动的边缘骨架、HTTP 服务、Vue3 看板、日志）。阶段 3 各后端代码已完成，但需在现场完成 SDK/PLC 验证。合成数据集生成器和果汁包装采集模拟器覆盖了阶段 0 的冒烟测试部分，并已在本地训练导出 PP-LCNetV2 冒烟模型。真实数据审计关口与贴近生产的阶段 1 离线基线尚未开始；合成结果不是验收证据。
 
 ---
 
-## 16. 实现状态（2026-12-16）
+## 16. 实现状态（2026-12-17）
 
 本节为实时进度台账。每当实现变更改变了架构时，必须同步更新本节，并保持 `ARCHITECTURE.md` 的 §16 一致。
 
@@ -374,7 +374,11 @@ edge-ai/
 | Paddle Inference C++ 后端 | §5.3 | 代码完成，未用 SDK 编译 | `AnalysisConfig`/`CreatePredictor`；需 `PADDLE_ROOT` 与导出模型 |
 | Modbus TCP PLC + 应答握手 | §6 | 代码完成，未用 SDK 编译 | 十寄存器块、应答轮询；需 `MODBUS_ROOT` 并确认 PLC 寄存器 |
 | 合成缺陷数据集生成器 | §10 | 已实现并验证 | `training/generate_defects.py`；100 张缺陷 + 20 张洁净图，含 bbox 清单 |
-| 训练好的模型 / 锁定测试集 / 阈值 | §2、§5.3、§11 | 未开始 | 未附带 checkpoint；推理模拟使用像素统计 |
+| 果汁包装采集模拟器 | §5.1、§10 | 已实现并验证 | `training/make_base_image.py`、`training/capture_simulator.py`；尺寸/角度/位置/形变/畸变/色彩/模糊/JPEG 变化，120 张采集图 + bbox 清单 |
+| PP-LCNetV2 模型 + 训练/导出 | §5.3、§10 | 已实现，本地验证 | `training/pplcnet_v2.py`、`training/train_inspection_model.py`；scale 0.5，导出 `[1,1,224,224]`→`[1,3]`；模型/checkpoint 被 git 忽略 |
+| 目录推理打分器 + 指标 | §5.3、§11 | 已实现并验证 | `training/infer_capture_dir.py`；网格切图、manifest 过滤、误收/误拒统计 |
+| 合成采集图上的冒烟模型 | §2、§5.3、§11 | 已验证，非验收 | 120 单元：33 正确拦截、3 误收、84 正确放行、0 误拒；微小瑕疵与洁净分数重叠 |
+| 锁定的生产测试集 / 冻结阈值 | §2、§11 | 未开始 | 需真实生产批次；合成集不是签批证据 |
 | 数据审计关口、难负样本挖掘、主动学习 | §10 | 未开始 | 仅文档 |
 | 中央注册中心、配置、审计、归档、监控 | §8 | 未开始 | 仅设计；无 `central/` 代码 |
 | GxP 电子签名、IQ/OQ/PQ、留存策略落地 | §9 | 未开始 | 仅设计 |
@@ -382,4 +386,4 @@ edge-ai/
 
 **图例：** "已实现并验证" = 本地构建和测试通过且无需外部 SDK；"代码完成，未用 SDK 编译" = 按公开 SDK API 编写，但需在目标机安装真实 SDK 后验证；"未开始" = 尚无实现。
 
-**后续动作（按顺序）：** （1）确定 §13 中待定决策 1–5；（2）在目标机上编译三个 SDK 后端，并对 Modbus 应答路径做故障注入测试；（3）构建 PaddleClas 训练/导出流水线，产出首个 checkpoint 用于影子模式；（4）在取得生产授权前补齐中央控制平面与 GxP 管控。
+**后续动作（按顺序）：** （1）确定 §13 中待定决策 1–5；（2）在目标机上编译三个 SDK 后端，将 `models/inspection` 指向导出的冒烟模型，并对 Modbus 应答路径做故障注入测试；（3）在单线影子模式下运行合成模型，同时采集贴近生产的锁定测试集并冻结阈值；（4）在取得生产授权前补齐中央控制平面与 GxP 管控。

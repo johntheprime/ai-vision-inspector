@@ -4,9 +4,9 @@
 
 | | |
 |---|---|
-| Status | In implementation — Phase 2 complete; Phase 3 backends code-complete pending on-site SDK validation; Phases 0/1/4/5 partial |
-| Version | v0.2 (implementation progress tracked in §16) |
-| Date | 2026-12-16 |
+| Status | In implementation — Phase 2 complete; Phase 3 backends code-complete pending on-site SDK validation; Phase 1 smoke model trained on synthetic captures; Phases 0/4/5 partial |
+| Version | v0.3 (implementation progress tracked in §16) |
+| Date | 2026-12-17 |
 | Scope | Multi-line food/pharma production inspection, central model management |
 | Decision owner | Production + QA + Controls + Data Science (joint sign-off) |
 
@@ -151,8 +151,8 @@ Hybrid, deliberately conservative:
 - Two heads or two fine-tunes: one for contamination, one for surface flaws, so thresholds can be tuned independently.
 - Thresholds are calibrated on validation data, frozen before the locked test set is opened, and changeable only through an e-signed promotion.
 - Inference: Paddle Inference C++ API, TensorRT FP16, engine built at startup and cached, warmup before the line starts, batch = tile count.
-- Deployment path: training is Python/PaddleClas; production inference uses the native C++ API (`paddle::AnalysisConfig` → `CreatePredictor` → `GetInput`/`Run`/`GetOutput`). `src/edge/PaddleInferenceBackend.cpp` implements this behind `IInference`. Enable with `-DEDGE_WITH_PADDLE=ON -DPADDLE_ROOT=<paddle_inference root>`. With the option off, a stub throws a clear error so the simulator build stays self-contained.
-- Model contract: exported directory contains `model.pdmodel` + `model.pdiparams`; one float input shape `[batch, 1, H, W]` normalised to 0..1; one output `[batch, 3]` ordered contamination, flaw, anomaly. Any different output layout requires adapting the backend.
+- Deployment path: training is Python/Paddle (PaddleClas PP-LCNetV2 topology reimplemented in `training/pplcnet_v2.py`); production inference uses the native C++ API (`paddle::AnalysisConfig` → `CreatePredictor` → `GetInput`/`Run`/`GetOutput`). `src/edge/PaddleInferenceBackend.cpp` implements this behind `IInference`. Enable with `-DEDGE_WITH_PADDLE=ON -DPADDLE_ROOT=<paddle_inference root>`. With the option off, a stub throws a clear error so the simulator build stays self-contained.
+- Model contract: exported directory contains `model.pdmodel` + `model.pdiparams`; one float input shape `[batch, 1, H, W]` normalised to 0..1; one output `[batch, 3]` ordered contamination, flaw, anomaly. Any different output layout requires adapting the backend. Training and C++ `[preprocess] stride` must use the same tile grid (currently 224 tile / 112 stride) so every tile seen at runtime was labelled in training.
 - Anomaly branch is advisory at first: it can only downgrade PASS→FAIL, never FAIL→PASS.
 
 Rationale: supervised classification alone will miss contamination types absent from the training set. The anomaly gate closes that gap without requiring labels for every possible contaminant.
@@ -294,7 +294,7 @@ edge-ai/
 └── deploy/                         # nginx config and docker-compose for nginx + PostgreSQL
 ```
 
-As implemented, the camera, inference, PLC, and journal backends are interfaces with `sim`/file implementations selected by configuration; real Hikvision MVS, Paddle Inference C++, libmodbus, and PostgreSQL backends plug in behind the same interfaces. The simulated camera generates deterministic contamination and surface-flaw frames, so the full PASS/FAIL path is testable without hardware. Current status by component is in §16; `training/` now also contains the dataset generator (the PaddleClas train/export stage remains planned).
+As implemented, the camera, inference, PLC, and journal backends are interfaces with `sim`/file implementations selected by configuration; real Hikvision MVS, Paddle Inference C++, libmodbus, and PostgreSQL backends plug in behind the same interfaces. The simulated camera generates deterministic contamination and surface-flaw frames, so the full PASS/FAIL path is testable without hardware. Current status by component is in §16. `training/` contains the dataset generator, a juice-packaging capture simulator, a self-contained PP-LCNetV2 implementation, the train/export script and a directory inference scorer; a real exported smoke model exists locally (git-ignored, never committed).
 
 ---
 
@@ -352,11 +352,11 @@ As implemented, the camera, inference, PLC, and journal backends are interfaces 
 | 4 — GxP and central control plane | Audit trail, e-sign, retention, monitoring, staged rollout, IQ/OQ/PQ executed |
 | 5 — Multi-line scale and MES linkage | Second line activated via registry; active learning loop running; MES interface if in scope |
 
-**Current position:** Phase 2 is complete (simulator-driven edge skeleton, HTTP service, Vue3 dashboard, journal). Phase 3 backends are code-complete but await on-site SDK/PLC validation. A synthetic dataset generator covers the smoke-test part of Phase 0; the real data audit gate and Phase 1 offline model baseline are not started.
+**Current position:** Phase 2 is complete (simulator-driven edge skeleton, HTTP service, Vue3 dashboard, journal). Phase 3 backends are code-complete but await on-site SDK/PLC validation. A synthetic dataset generator and juice-packaging capture simulator cover the smoke-test part of Phase 0, and a PP-LCNetV2 smoke model was trained and exported locally. The real data audit gate and a production-representative Phase 1 offline baseline are not started; synthetic results are not acceptance evidence.
 
 ---
 
-## 16. Implementation status (2026-12-16)
+## 16. Implementation status (2026-12-17)
 
 This section is the live progress ledger. Update it whenever implementation changes the architecture; keep §16 of `ARCHITECTURE.zh-CN.md` in sync.
 
@@ -374,7 +374,11 @@ This section is the live progress ledger. Update it whenever implementation chan
 | Paddle Inference C++ backend | §5.3 | Code-complete, not SDK-compiled | `AnalysisConfig`/`CreatePredictor`; needs `PADDLE_ROOT` and exported model |
 | Modbus TCP PLC + ack handshake | §6 | Code-complete, not SDK-compiled | Ten-register block, ack polling; needs `MODBUS_ROOT` and PLC register confirmation |
 | Synthetic defect dataset generator | §10 | Implemented, verified | `training/generate_defects.py`; 100 defect + 20 clean images, bbox manifest |
-| Trained model / locked test set / thresholds | §2, §5.3, §11 | Not started | No checkpoint shipped; inference sim uses pixel statistics |
+| Juice-packaging capture simulator | §5.1, §10 | Implemented, verified | `training/make_base_image.py`, `training/capture_simulator.py`; size/angle/position/deformation/distortion/colour/blur/JPEG variation, 120 captures + bbox manifest |
+| PP-LCNetV2 model + train/export | §5.3, §10 | Implemented, verified locally | `training/pplcnet_v2.py`, `training/train_inspection_model.py`; scale 0.5, exported `[1,1,224,224]`→`[1,3]`; model/checkpoint git-ignored |
+| Directory inference scorer + metrics | §5.3, §11 | Implemented, verified | `training/infer_capture_dir.py`; grid tiling, manifest filtering, false-accept/false-reject counts |
+| Trained smoke model on synthetic captures | §2, §5.3, §11 | Verified, not acceptance | 120 units: 33 true fails, 3 false accepts, 84 true passes, 0 false rejects; tiny flaws overlap clean scores |
+| Locked production test set / frozen thresholds | §2, §11 | Not started | Requires real production lots; synthetic set is not sign-off evidence |
 | Data audit gate, hard-negative mining, active learning | §10 | Not started | Documentation only |
 | Central registry, config, audit, archive, monitoring | §8 | Not started | Design only; no `central/` code |
 | GxP e-signatures, IQ/OQ/PQ, retention enforcement | §9 | Not started | Design only |
@@ -382,4 +386,4 @@ This section is the live progress ledger. Update it whenever implementation chan
 
 **Legend:** "verified" = built and tested locally with no external SDK; "code-complete, not SDK-compiled" = written against documented SDK APIs but requires the real SDK on the target machine; "not started" = no implementation.
 
-**Next actions, in order:** (1) resolve open decisions 1–5 in §13; (2) compile the three SDK backends on the target box and run fault-injection tests for the Modbus ack path; (3) build the PaddleClas train/export pipeline and produce the first checkpoint for shadow mode; (4) add the central control plane and GxP controls before production authority.
+**Next actions, in order:** (1) resolve open decisions 1–5 in §13; (2) compile the three SDK backends on the target box, point `models/inspection` at the exported smoke model, and run fault-injection tests for the Modbus ack path; (3) run the synthetic model in shadow mode on one line while collecting a production-representative locked test set, then freeze thresholds; (4) add the central control plane and GxP controls before production authority.
