@@ -14,3 +14,17 @@ build-*/
 frontend/.vite/
 training/generated/
 training/__pycache__/
+# Trained/inference models, virtualenv and captured/generated images are build outputs.
+# Never commit them: they bloat the repository. Scripts and docs are the source of truth.
+training/.venv/
+training/capture/
+training/data/
+training/checkpoints/
+training/models/
+models/
+*.pdmodel
+*.pdiparams
+*.pdiparams.info
+*.pdparams
+*.pdopt
+*.onnx

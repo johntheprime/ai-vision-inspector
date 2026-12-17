@@ -8,6 +8,7 @@ English version: [AGENTS.md](AGENTS.md)
 
 - 绝不删除、移动或改写 `.git/`。历史记录是项目的记忆。
 - 绝不提交生成物：`build*/`、`frontend/dist/`、`frontend/node_modules/`、`*.o`、`*.a`、运行日志、测试夹具。以 `.gitignore` 为准。
+- 绝不提交训练好的模型、推理模型、checkpoint、Python 虚拟环境或采集/生成的图像（`models/`、`training/.venv/`、`training/capture/`、`*.pdmodel`、`*.pdiparams`、`*.pdparams`、`*.onnx`）。这些都是可复现的构建产物，会撑大仓库历史；只提交生成它们的脚本和文档。
 - 每个逻辑上的功能、修改或修复单独提交，并使用描述性的提交信息。不要把无关变更混在一起。
 - 每条提交信息必须以约定式前缀开头：`feat:`、`fix:`、`docs:`、`chore:`、`refactor:`、`test:`、`build:`、`perf:`。这是项目的永久规则。
 - 本地智能体记忆文件只可追加，不可覆写。

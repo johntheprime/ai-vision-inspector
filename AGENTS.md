@@ -8,6 +8,7 @@ These rules apply to Claude Code and any other agent working in this repository.
 
 - Never delete, move, or rewrite `.git/`. The history is the project's memory.
 - Never commit generated artifacts: `build*/`, `frontend/dist/`, `frontend/node_modules/`, `*.o`, `*.a`, journals, test fixtures. Keep `.gitignore` authoritative.
+- Never commit trained or inference models, checkpoints, Python virtualenvs, or captured/generated images (`models/`, `training/.venv/`, `training/capture/`, `*.pdmodel`, `*.pdiparams`, `*.pdparams`, `*.onnx`). They are reproducible build outputs and bloat history; commit only the scripts and docs that produce them.
 - Commit each logical feature, edit, or fix separately with a descriptive message. Do not batch unrelated changes.
 - Every commit message MUST start with a conventional prefix: `feat:`, `fix:`, `docs:`, `chore:`, `refactor:`, `test:`, `build:`, or `perf:`. This is a permanent project rule.
 - Keep local agent memory append-only; never overwrite it.
