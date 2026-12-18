@@ -47,6 +47,7 @@ int main() {
     EDGE_CHECK(text.find("\"model_version\":3") != std::string::npos);
     EDGE_CHECK(text.find("\"defects\":[{\"type\":\"contamination\"") != std::string::npos);
     EDGE_CHECK(text.find("\"shadow\":true") != std::string::npos);
+    EDGE_CHECK(text.find("\"thresholds\":{") != std::string::npos);
     EDGE_CHECK(text.find("\"checksum\"") != std::string::npos);
 
     return edge::test::report("test_journal");

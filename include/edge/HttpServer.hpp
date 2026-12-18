@@ -11,6 +11,7 @@
 namespace edge {
 
 class ReviewQueue;
+class MesOutbox;
 
 struct HttpResponse {
     int status{200};
@@ -27,7 +28,8 @@ public:
                std::string camera_name,
                std::string inference_name,
                std::string plc_name,
-               ReviewQueue* review = nullptr);
+               ReviewQueue* review = nullptr,
+               MesOutbox* mes = nullptr);
 
     ~HttpServer();
 
@@ -45,6 +47,7 @@ private:
     HttpResponse metricsResponse() const;
     HttpResponse reviewResponse(const std::string& query) const;
     HttpResponse reviewDispositionResponse(SequenceId sequence, const std::string& body) const;
+    HttpResponse mesResponse(const std::string& query) const;
 
     const Pipeline& pipeline_;
     std::string host_;
@@ -54,6 +57,7 @@ private:
     std::string inference_name_;
     std::string plc_name_;
     ReviewQueue* review_{nullptr};
+    MesOutbox* mes_{nullptr};
 
     std::chrono::steady_clock::time_point started_{std::chrono::steady_clock::now()};
     int listen_fd_{-1};

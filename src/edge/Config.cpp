@@ -162,6 +162,9 @@ bool EdgeConfig::loadFile(const std::string& path, std::string& error) {
         else if (qualified == "review.enabled") { if (!parseBool(value, review.enabled, error, qualified)) return false; }
         else if (qualified == "review.path") review.path = value;
         else if (qualified == "review.signing_key") review.signing_key = value;
+        else if (qualified == "mes.enabled") { if (!parseBool(value, mes.enabled, error, qualified)) return false; }
+        else if (qualified == "mes.path") mes.path = value;
+        else if (qualified == "mes.line_id") mes.line_id = value;
         else EDGE_LOG_WARNING("unknown config key ignored: " << qualified);
     }
 

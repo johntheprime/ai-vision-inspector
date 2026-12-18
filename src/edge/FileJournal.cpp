@@ -75,7 +75,10 @@ bool FileJournal::append(const UnitResult& result) {
     canonical << result.sequence << '|' << result.camera_id << '|'
               << toString(result.decision) << '|'
               << result.confidence << '|' << result.model_version << '|'
-              << result.timestamp_ns << '|' << result.reason << '|' << details << '|'
+              << result.timestamp_ns << '|'
+              << result.thresholds.contamination << ',' << result.thresholds.flaw << ','
+              << result.thresholds.anomaly << '|'
+              << result.reason << '|' << details << '|'
               << result.published_to_plc << '|' << result.shadow;
 
     std::ostringstream line;
@@ -85,6 +88,9 @@ bool FileJournal::append(const UnitResult& result) {
          << ",\"confidence\":" << result.confidence
          << ",\"model_version\":" << result.model_version
          << ",\"timestamp_ns\":" << result.timestamp_ns
+         << ",\"thresholds\":{\"contamination\":" << result.thresholds.contamination
+         << ",\"flaw\":" << result.thresholds.flaw
+         << ",\"anomaly\":" << result.thresholds.anomaly << "}"
          << ",\"reason\":\"" << escapeJson(result.reason) << "\""
          << ",\"defects\":" << details
          << ",\"published_to_plc\":" << (result.published_to_plc ? "true" : "false")

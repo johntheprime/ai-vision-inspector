@@ -12,6 +12,7 @@ The edge service listens on port 8080 by default. nginx proxies `/api/` to it an
 | `GET /api/defects?limit=20` | Newest FAIL/UNKNOWN decisions with defect details |
 | `GET /api/review?status=<pending/all>&limit=50` | Human review queue for shadow-mode and UNKNOWN units |
 | `POST /api/review/{sequence}` | Record an e-signed human disposition (`PASS` / `FAIL`) |
+| `GET /api/mes/records?since=0&limit=100` | MES/eBR export spool (`ebr.inspection.v1`) by offset |
 | `GET /metrics` | Prometheus exposition: decision counters, latency histogram, failure counters, health, mode, model version |
 
 `limit` is clamped to 1–200. API responses are `application/json; charset=utf-8`; `/metrics` is `text/plain; version=0.0.4; charset=utf-8`.
@@ -53,6 +54,16 @@ The edge service listens on port 8080 by default. nginx proxies `/api/` to it an
 - PASS results have an empty `defects` array. `/api/defects` omits PASS results entirely.
 
 The same `camera`, `defects` and `shadow` fields are written to `journal.jsonl` (the shadow flag is part of the checksum) and, with `database.backend=postgres`, to `inspection_results.camera_id`, `inspection_results.defect_details` (JSONB) and `inspection_results.shadow`.
+
+## MES / eBR export
+
+Every result is appended to the MES outbox (`mes.path`, `mes.line_id`) as a `record_type=inspection` record; each signed human disposition appends a linked `record_type=review` record. `GET /api/mes/records` returns a paged envelope:
+
+```json
+{"schema": "ebr.inspection.v1", "line_id": "LINE-01", "total": 2, "since": 0, "next_since": 2, "records": [ ... ]}
+```
+
+`since` is a zero-based record offset (default 0), `limit` is clamped to 1–500 (default 100). Inspection records include `sequence`, `camera`, `decision`, `confidence`, `model_version`, `timestamp_ns`, `thresholds` (contamination/flaw/anomaly), `reason`, `defects`, `published_to_plc` and `shadow`; review records include `model_decision`, `disposition`, `operator`, `review_reason`, `meaning`, `signature` and `reviewed_at_ns`. The spool is append-only on disk, so consumers can resume from `next_since`. Config: `[mes] enabled`, `path`, `line_id`.
 
 ## Human review queue
 

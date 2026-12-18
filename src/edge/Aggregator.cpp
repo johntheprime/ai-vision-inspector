@@ -17,6 +17,7 @@ UnitResult Aggregator::decide(const Image& image, const std::vector<Tile>& tiles
     result.sequence = image.sequence;
     result.camera_id = image.camera_id;
     result.timestamp_ns = image.timestamp_ns;
+    result.thresholds = thresholds_;
     result.model_version = model_version_;
     result.tile_scores = scores;
 

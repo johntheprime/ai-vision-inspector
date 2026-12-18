@@ -3,6 +3,7 @@
 #include "Config.hpp"
 #include "HttpServer.hpp"
 #include "Logger.hpp"
+#include "MesOutbox.hpp"
 #include "Pipeline.hpp"
 #include "Preprocessor.hpp"
 #include "ReviewQueue.hpp"
@@ -86,16 +87,26 @@ int main(int argc, char** argv) {
                 std::cerr << "Cannot open review queue: " << config.review.path << '\n';
                 return 6;
             }
-            auto* review_ptr = review.get();
-            pipeline.setResultSink([review_ptr](const edge::UnitResult& result) {
-                review_ptr->observe(result);
-            });
         }
+        std::unique_ptr<edge::MesOutbox> mes;
+        if (config.mes.enabled) {
+            mes = std::make_unique<edge::MesOutbox>(config.mes.path, config.mes.line_id);
+            if (!mes->open()) {
+                std::cerr << "Cannot open MES outbox: " << config.mes.path << '\n';
+                return 6;
+            }
+        }
+        auto* review_ptr = review.get();
+        auto* mes_ptr = mes.get();
+        pipeline.setResultSink([review_ptr, mes_ptr](const edge::UnitResult& result) {
+            if (review_ptr) review_ptr->observe(result);
+            if (mes_ptr) mes_ptr->append(result);
+        });
 
         edge::HttpServer server(pipeline, config.server.host, config.server.port,
                                 config.server.static_root,
                                 camera->name(), inference->name(), plc->name(),
-                                review.get());
+                                review.get(), mes.get());
         if (!server.start()) return 5;
 
         std::signal(SIGINT, onSignal);

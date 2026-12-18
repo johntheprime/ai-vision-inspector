@@ -74,6 +74,7 @@ struct UnitResult {
     float confidence{0.0f};
     std::uint32_t model_version{0};
     TimestampNs timestamp_ns{0};
+    Thresholds thresholds;
     std::vector<std::uint32_t> top_tiles;
     std::vector<TileScores> tile_scores;
     std::vector<DefectDetail> defect_details;

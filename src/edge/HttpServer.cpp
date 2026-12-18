@@ -1,6 +1,7 @@
 #include "HttpServer.hpp"
 
 #include "Logger.hpp"
+#include "MesOutbox.hpp"
 #include "ReviewQueue.hpp"
 
 #include <arpa/inet.h>
@@ -198,7 +199,8 @@ HttpServer::HttpServer(const Pipeline& pipeline,
                        std::string camera_name,
                        std::string inference_name,
                        std::string plc_name,
-                       ReviewQueue* review)
+                       ReviewQueue* review,
+                       MesOutbox* mes)
     : pipeline_(pipeline),
       host_(std::move(host)),
       port_(port),
@@ -206,7 +208,8 @@ HttpServer::HttpServer(const Pipeline& pipeline,
       camera_name_(std::move(camera_name)),
       inference_name_(std::move(inference_name)),
       plc_name_(std::move(plc_name)),
-      review_(review) {}
+      review_(review),
+      mes_(mes) {}
 
 HttpServer::~HttpServer() {
     stop();
@@ -449,7 +452,39 @@ HttpResponse HttpServer::reviewDispositionResponse(SequenceId sequence, const st
     }
     std::ostringstream output;
     appendReviewItem(output, updated, review_->verify(updated));
+    if (mes_) mes_->appendReview(updated);
     return HttpResponse{200, "application/json; charset=utf-8", output.str()};
+}
+
+HttpResponse HttpServer::mesResponse(const std::string& query) const {
+    if (!mes_) {
+        return HttpResponse{404, "application/json; charset=utf-8", "{\"error\":\"MES export disabled\"}"};
+    }
+    std::size_t since = 0;
+    std::size_t limit = 100;
+    try {
+        const auto since_text = queryParam(query, "since");
+        if (!since_text.empty()) since = static_cast<std::size_t>(std::stoull(since_text));
+        if (query.find("limit=") != std::string::npos) limit = queryLimit(query);
+    } catch (const std::exception&) {
+        return HttpResponse{400, "application/json; charset=utf-8", "{\"error\":\"invalid since or limit\"}"};
+    }
+    limit = std::max<std::size_t>(1, std::min<std::size_t>(limit, 500));
+    const auto page = mes_->readFrom(since, limit);
+
+    std::ostringstream body;
+    body << "{\"schema\":\"ebr.inspection.v1\""
+         << ",\"line_id\":\"" << jsonEscape(mes_->lineId()) << "\""
+         << ",\"total\":" << page.total
+         << ",\"since\":" << since
+         << ",\"next_since\":" << (since + page.records.size())
+         << ",\"records\":[";
+    for (std::size_t i = 0; i < page.records.size(); ++i) {
+        if (i != 0) body << ',';
+        body << page.records[i];
+    }
+    body << "]}";
+    return HttpResponse{200, "application/json; charset=utf-8", body.str()};
 }
 
 HttpResponse HttpServer::handle(const std::string& method, const std::string& target) const {
@@ -490,6 +525,7 @@ HttpResponse HttpServer::handle(const std::string& method, const std::string& ta
     if (path == "/api/results") return resultsResponse(query);
     if (path == "/api/defects") return defectsResponse(query);
     if (path == "/api/review") return reviewResponse(query);
+    if (path == "/api/mes/records") return mesResponse(query);
     if (path.rfind("/api/", 0) == 0) {
         return HttpResponse{404, "application/json; charset=utf-8", "{\"error\":\"unknown endpoint\"}"};
     }

@@ -237,6 +237,7 @@ Failure modes are explicit: camera disconnect → line alarm + fail-closed; GPU 
 - **Archive:** images + decision records retained under the SOP (retention period is an open decision).
 - **Monitoring:** Prometheus metrics — units/min, decision latency p50/p99, PASS/FAIL/UNKNOWN mix, anomaly-score distribution, Modbus errors, camera QC failures, active model version. Grafana dashboards and alert rules per line. Edge-side exposition is implemented at `GET /metrics` (`HttpServer::metricsResponse`): decision counters, trigger-to-emit latency histogram, failure counters, `units/min`, health, mode and model-version info; central aggregation is part of `central/` (`monitoring.py`).
 - **Transport:** gRPC/protobuf for edge↔central RPC; S3-compatible object storage for images and artifacts. MQTT is not required for this scope.
+- **MES / eBR linkage (implemented at the edge):** `MesOutbox` appends every decision and every signed disposition to an append-only `ebr.inspection.v1` spool; `GET /api/mes/records?since=&limit=` pages records by offset with `next_since` for resumable export. Inspection records carry thresholds, PLC ack and shadow flags; review records link back by `sequence` with operator, meaning and signature.
 
 ---
 

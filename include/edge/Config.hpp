@@ -84,6 +84,12 @@ struct EdgeConfig {
         std::string signing_key{"edge-review-local-key"};
     } review;
 
+    struct Mes {
+        bool enabled{true};
+        std::string path{"mes_outbox.jsonl"};
+        std::string line_id{"LINE-01"};
+    } mes;
+
     static EdgeConfig defaults();
     bool loadFile(const std::string& path, std::string& error);
 };

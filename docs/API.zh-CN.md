@@ -12,6 +12,7 @@ English version: [API.md](API.md)
 | `GET /api/defects?limit=20` | 最近的 FAIL/UNKNOWN 判定，含缺陷详情 |
 | `GET /api/review?status=<pending/all>&limit=50` | 影子模式与 UNKNOWN 单元的人工复核队列 |
 | `POST /api/review/{sequence}` | 记录经电子签名的实际处置（`PASS` / `FAIL`） |
+| `GET /api/mes/records?since=0&limit=100` | 按偏移拉取 MES/eBR 导出缓冲（`ebr.inspection.v1`） |
 | `GET /metrics` | Prometheus 指标：判定计数、延迟直方图、故障计数、健康、模式、模型版本 |
 
 `limit` 被限制在 1–200。API 响应为 `application/json; charset=utf-8`；`/metrics` 为 `text/plain; version=0.0.4; charset=utf-8`。
@@ -53,6 +54,16 @@ English version: [API.md](API.md)
 - PASS 结果的 `defects` 为空数组；`/api/defects` 完全不包含 PASS。
 
 相同的 `camera`、`defects` 和 `shadow` 字段也会写入 `journal.jsonl`（影子标志参与校验和）；当 `database.backend=postgres` 时写入 `inspection_results.camera_id`、`inspection_results.defect_details`（JSONB）与 `inspection_results.shadow`。
+
+## MES / eBR 导出
+
+每个结果以 `record_type=inspection` 追加到 MES 输出缓冲（`mes.path`、`mes.line_id`）；每次已签名的人工处置追加一条关联的 `record_type=review` 记录。`GET /api/mes/records` 返回分页信封：
+
+```json
+{"schema": "ebr.inspection.v1", "line_id": "LINE-01", "total": 2, "since": 0, "next_since": 2, "records": [ ... ]}
+```
+
+`since` 为从 0 开始的记录偏移（默认 0），`limit` 限制在 1–500（默认 100）。inspection 记录包含 `sequence`、`camera`、`decision`、`confidence`、`model_version`、`timestamp_ns`、`thresholds`（污染物/瑕疵/异常）、`reason`、`defects`、`published_to_plc` 与 `shadow`；review 记录包含 `model_decision`、`disposition`、`operator`、`review_reason`、`meaning`、`signature` 与 `reviewed_at_ns`。缓冲在磁盘上仅追加，消费方可从 `next_since` 续传。配置：`[mes] enabled`、`path`、`line_id`。
 
 ## 人工复核队列
 
