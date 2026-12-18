@@ -85,6 +85,10 @@ training/.venv/bin/python training/infer_capture_dir.py \
 
 120 单元合成集上的参考结果（scale 0.5、12 轮、最佳 val loss 0.129）：33 个正确拦截、3 个误收（微小瑕疵）、84 个正确放行、0 个误拒。漏检项的分数与干净单元重叠，在该合成集上无阈值可分离。这只是流水线验证，**不是**验收结果。
 
+## 治理工具
+
+任何生产训练或阈值调优前，先运行数据审计关口（`training/data_audit.py`——标签一致性/kappa、重复检测、类别计数、图像质量、按批次划分）、挖掘难负样本（`training/mine_hard_negatives.py`）、基于待复核队列驱动主动学习（`training/active_learning.py`），并用带签名的置信上界报告冻结和评估阈值（`training/freeze_evaluate.py`）。参见 `docs/DATA_GOVERNANCE.md`。合成采集清单会有意无法通过审计关口（缺少批次与双标注、近重复标签冲突），不是签批证据。
+
 ## 局限
 
 合成纹理无法复现真实光照漂移、残留物化学差异或污染物形态的全谱。这些数据集适用于流水线联调、增强策略开发和阈值合理性检查。生产指标仍需 `docs/ARCHITECTURE.md` §10–§11 所述的锁定、贴近生产的批次数据。

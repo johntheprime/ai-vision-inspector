@@ -86,6 +86,6 @@ Vision proposes a decision; the PLC owns all safety interlocks and reject timing
 
 ## Documentation and contributing
 
-See `docs/ARCHITECTURE.md`, `docs/DEPLOYMENT.md`, `docs/API.md`, `docs/DATASET.md`, `docs/FEATURE_REQUEST.md`, `docs/BUG_REPORT.md`, and `AGENTS.md`. Each has a Simplified Chinese counterpart with a `.zh-CN.md` suffix.
+See `docs/ARCHITECTURE.md`, `docs/DEPLOYMENT.md`, `docs/API.md`, `docs/DATASET.md`, `docs/DATA_GOVERNANCE.md`, `docs/FEATURE_REQUEST.md`, `docs/BUG_REPORT.md`, and `AGENTS.md`. Each has a Simplified Chinese counterpart with a `.zh-CN.md` suffix.
 
 MIT licensed — see `LICENSE`.

@@ -85,6 +85,10 @@ The script tiles each unit on the same grid, takes the per-class max over tiles,
 
 Reference result on the 120-unit synthetic set (scale 0.5, 12 epochs, best val loss 0.129): 33 true fails, 3 false accepts (tiny flaws), 84 true passes, 0 false rejects. The misses overlap clean-unit scores; no threshold separates them on this synthetic set. This is a pipeline proof, **not** an acceptance result.
 
+## Governance tooling
+
+Before any production training or threshold tuning, run the data audit gate (`training/data_audit.py` — label consistency/kappa, duplicate detection, class counts, image quality, lot-ordered splits), mine hard negatives (`training/mine_hard_negatives.py`), drive active learning from pending reviews (`training/active_learning.py`), and freeze/evaluate thresholds with signed confidence-bound reports (`training/freeze_evaluate.py`). See `docs/DATA_GOVERNANCE.md`. The synthetic capture manifest intentionally fails the audit gate (no lots or double annotations, near-duplicate label conflicts) and is not sign-off evidence.
+
 ## Limits
 
 Synthetic textures cannot reproduce real lighting drift, residue chemistry, or the full range of contamination shapes. These datasets are useful for pipeline wiring, augmentation development and threshold sanity checks. Production metrics still require locked, production-representative lots as described in `docs/ARCHITECTURE.md` §10–§11.
