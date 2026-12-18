@@ -4,8 +4,8 @@
 
 | | |
 |---|---|
-| Status | In implementation — Phase 2 complete incl. shadow mode; Phase 3 backends code-complete pending on-site SDK validation; Phase 1 smoke model trained on synthetic captures; Phases 0/4/5 partial |
-| Version | v0.4 (implementation progress tracked in §16) |
+| Status | In implementation — Phase 2 complete incl. shadow mode, edge metrics and HMI review queue; Phase 3 backends code-complete pending on-site SDK validation; Phase 1 smoke model trained on synthetic captures; Phases 0/4/5 in progress |
+| Version | v0.6 (implementation progress tracked in §16) |
 | Date | 2026-12-18 |
 | Scope | Multi-line food/pharma production inspection, central model management |
 | Decision owner | Production + QA + Controls + Data Science (joint sign-off) |
@@ -222,6 +222,8 @@ Language/runtime: C++17 for all edge services (matches repository intent and the
 | `hmi/` | Local operator view, review queue, e-signed overrides |
 | `common/` | Config, structured logging, metrics, NTP time sync, health |
 
+Implemented operator path: `ReviewQueue` persists shadow/UNKNOWN units and their reviewed dispositions to `review.jsonl`; the HTTP API exposes `GET /api/review` and `POST /api/review/{sequence}`; each disposition carries an HMAC-SHA256 e-signature (`Sha256.cpp`) binding sequence, disposition, operator, reason, meaning and timestamp. The Vue dashboard includes a review panel; `/api/status` and `/metrics` report pending/reviewed counts.
+
 Failure modes are explicit: camera disconnect → line alarm + fail-closed; GPU OOM → fall back to smaller batch, then UNKNOWN; uplink outage → local journal absorbs, upload resumes; PLC unreachable → UNKNOWN and alarm, never PASS.
 
 ---
@@ -386,7 +388,7 @@ This section is the live progress ledger. Update it whenever implementation chan
 | Central registry, config, audit, archive, monitoring | §8 | Not started | Design only; no `central/` code |
 | GxP e-signatures, IQ/OQ/PQ, retention enforcement | §9 | Not started | Design only |
 | Edge Prometheus metrics (`GET /metrics`) | §8 | Implemented, verified | Counters, latency histogram, `units/min`, health/mode/model info; `tests/test_metrics` |
-| HMI review queue / e-signed dispositions | §8, §9 | Not started | Planned: edge review queue and dashboard |
+| HMI review queue / e-signed dispositions | §8, §9 | Implemented, verified | `ReviewQueue` + `review.jsonl`; `GET/POST /api/review`; HMAC-SHA256 signature; Vue review panel; `tests/test_review` |
 | MES link (eBR record export) | §8 | Not started | Planned: MES record export interface |
 
 **Legend:** "verified" = built and tested locally with no external SDK; "code-complete, not SDK-compiled" = written against documented SDK APIs but requires the real SDK on the target machine; "not started" = no implementation.

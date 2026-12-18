@@ -10,6 +10,8 @@ English version: [API.md](API.md)
 | `GET /api/status` | 累计计数、运行时间、模型版本、后端名称、`shadow_mode`、最近判定 |
 | `GET /api/results?limit=20` | 最近的单品判定，含缺陷详情 |
 | `GET /api/defects?limit=20` | 最近的 FAIL/UNKNOWN 判定，含缺陷详情 |
+| `GET /api/review?status=<pending/all>&limit=50` | 影子模式与 UNKNOWN 单元的人工复核队列 |
+| `POST /api/review/{sequence}` | 记录经电子签名的实际处置（`PASS` / `FAIL`） |
 | `GET /metrics` | Prometheus 指标：判定计数、延迟直方图、故障计数、健康、模式、模型版本 |
 
 `limit` 被限制在 1–200。API 响应为 `application/json; charset=utf-8`；`/metrics` 为 `text/plain; version=0.0.4; charset=utf-8`。
@@ -51,3 +53,19 @@ English version: [API.md](API.md)
 - PASS 结果的 `defects` 为空数组；`/api/defects` 完全不包含 PASS。
 
 相同的 `camera`、`defects` 和 `shadow` 字段也会写入 `journal.jsonl`（影子标志参与校验和）；当 `database.backend=postgres` 时写入 `inspection_results.camera_id`、`inspection_results.defect_details`（JSONB）与 `inspection_results.shadow`。
+
+## 人工复核队列
+
+每个影子模式结果和 UNKNOWN 结果都会进入 `ReviewQueue`，并以仅追加的 `queued` / `reviewed` 事件持久化到 `review.jsonl`。`GET /api/review` 返回条目，包含模型判定、相机、原因、缺陷明细、`status`（`pending` / `reviewed`）、`disposition`、`operator`、`review_reason`、`meaning`、`signature`、`signature_valid` 与时间戳。
+
+`POST /api/review/{sequence}` 记录人工处置：
+
+```json
+{"disposition": "PASS", "operator": "alice", "reason": "manual check, no visible contamination", "meaning": "human disposition"}
+```
+
+- `disposition` 必须为 `PASS` 或 `FAIL`；`operator` 与 `reason` 必填，`meaning` 默认为 `human disposition`。
+- 边缘节点使用 `review.signing_key` 对 `sequence|disposition|operator|reason|meaning|reviewed_at_ns` 计算 HMAC-SHA256 签名；读取时 `signature_valid` 给出校验结果。
+- 已复核处置不可修改：重复 POST 返回 `409`；未知序号返回 `404`；字段非法返回 `400`。
+- `GET /api/status` 包含 `review_pending`；`/metrics` 暴露 `edge_review_pending` 与 `edge_review_reviewed_total`。
+- 配置键：`[review] enabled`、`path`、`signing_key`（生产环境必须替换默认密钥）。

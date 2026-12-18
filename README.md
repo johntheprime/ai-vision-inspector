@@ -60,6 +60,9 @@ Model contract: `model.pdmodel` + `model.pdiparams`, input `[batch,1,H,W]` norma
 | `GET /api/status` | Counters, uptime, model version, last decision |
 | `GET /api/results?limit=20` | Most recent unit decisions, including per-defect details and source camera |
 | `GET /api/defects?limit=20` | Recent FAIL/UNKNOWN decisions with defect details |
+| `GET /api/review` | Human review queue (shadow/UNKNOWN units) |
+| `POST /api/review/{sequence}` | E-signed human disposition (`PASS` / `FAIL`) |
+| `GET /metrics` | Prometheus metrics for monitoring |
 
 nginx proxies `/api/` to `edge_server` on port 8080 and serves the built frontend.
 

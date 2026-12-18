@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -74,6 +75,11 @@ public:
     bool plcHealthy() const { return plc_healthy_.load(); }
     bool shadowMode() const { return options_.shadow_mode; }
 
+    // Optional observer invoked after each decision is journaled and uplinked
+    // (used by the HMI review queue and MES outbox). Must be set before run.
+    using ResultSink = std::function<void(const UnitResult&)>;
+    void setResultSink(ResultSink sink);
+
 private:
     void processOne();
     void heartbeatLoop();
@@ -94,6 +100,7 @@ private:
     std::deque<UnitResult> recent_;
     std::deque<TimestampNs> emit_times_;
     PipelineStats stats_;
+    ResultSink result_sink_;
 
     std::atomic<bool> stop_{false};
     std::atomic<bool> shutdown_{false};

@@ -1,6 +1,7 @@
 #include "HttpServer.hpp"
 
 #include "Logger.hpp"
+#include "ReviewQueue.hpp"
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -49,7 +50,67 @@ void appendDefects(std::ostringstream& body, const std::vector<DefectDetail>& de
 std::size_t queryLimit(const std::string& query) {
     const auto limit_pos = query.find("limit=");
     if (limit_pos == std::string::npos) return 20;
-    return static_cast<std::size_t>(std::stoul(query.substr(limit_pos + 6)));
+    const auto end = query.find('&', limit_pos);
+    return static_cast<std::size_t>(
+        std::stoul(query.substr(limit_pos + 6, end == std::string::npos ? std::string::npos : end - limit_pos - 6)));
+}
+
+std::string queryParam(const std::string& query, const std::string& key) {
+    const auto marker = key + "=";
+    const auto pos = query.find(marker);
+    if (pos == std::string::npos) return {};
+    const auto end = query.find('&', pos);
+    return query.substr(pos + marker.size(),
+                        end == std::string::npos ? std::string::npos : end - pos - marker.size());
+}
+
+std::string unescapeJson(const std::string& input) {
+    std::string output;
+    output.reserve(input.size());
+    for (std::size_t i = 0; i < input.size(); ++i) {
+        if (input[i] != '\\' || i + 1 >= input.size()) {
+            output += input[i];
+            continue;
+        }
+        const char next = input[++i];
+        switch (next) {
+            case 'n': output += '\n'; break;
+            case 'r': output += '\r'; break;
+            case 't': output += '\t'; break;
+            case '"': output += '"'; break;
+            case '\\': output += '\\'; break;
+            default: output += next; break;
+        }
+    }
+    return output;
+}
+
+// Extract a flat string field from a small JSON request body.
+std::string bodyField(const std::string& body, const std::string& key) {
+    const auto marker = "\"" + key + "\"";
+    auto pos = body.find(marker);
+    if (pos == std::string::npos) return {};
+    pos = body.find(':', pos + marker.size());
+    if (pos == std::string::npos) return {};
+    ++pos;
+    while (pos < body.size() && (body[pos] == ' ' || body[pos] == '\t' ||
+                                 body[pos] == '\n' || body[pos] == '\r')) {
+        ++pos;
+    }
+    if (pos >= body.size() || body[pos] != '"') return {};
+    ++pos;
+    std::string raw;
+    while (pos < body.size()) {
+        if (body[pos] == '\\' && pos + 1 < body.size()) {
+            raw += body[pos];
+            raw += body[pos + 1];
+            pos += 2;
+            continue;
+        }
+        if (body[pos] == '"') break;
+        raw += body[pos++];
+    }
+    return unescapeJson(raw);
 }
 
 const char* reasonPhrase(int status) {
@@ -80,11 +141,40 @@ std::string contentType(const std::string& path) {
 std::string readRequest(int client) {
     char buffer[4096];
     std::string request;
-    while (request.size() < 16384) {
+    bool headers_complete = false;
+    std::size_t header_end = std::string::npos;
+    std::size_t content_length = 0;
+
+    while (request.size() < 131072) {
         const auto received = ::recv(client, buffer, sizeof(buffer), 0);
         if (received <= 0) break;
         request.append(buffer, static_cast<std::size_t>(received));
-        if (request.find("\r\n\r\n") != std::string::npos) break;
+        if (!headers_complete) {
+            header_end = request.find("\r\n\r\n");
+            if (header_end == std::string::npos) continue;
+            headers_complete = true;
+            const std::string headers = request.substr(0, header_end);
+            std::string lowered;
+            lowered.reserve(headers.size());
+            for (const char c : headers) {
+                lowered += static_cast<char>((c >= 'A' && c <= 'Z') ? (c - 'A' + 'a') : c);
+            }
+            const auto cl = lowered.find("content-length:");
+            if (cl != std::string::npos) {
+                const auto end = lowered.find("\r\n", cl);
+                try {
+                    content_length = static_cast<std::size_t>(std::stoul(
+                        lowered.substr(cl + 15, end == std::string::npos ? std::string::npos : end - cl - 15)));
+                } catch (const std::exception&) {
+                    content_length = 0;
+                }
+            }
+            if (content_length == 0) break;
+        }
+        if (headers_complete && header_end != std::string::npos &&
+            request.size() >= header_end + 4 + content_length) {
+            break;
+        }
     }
     return request;
 }
@@ -107,14 +197,16 @@ HttpServer::HttpServer(const Pipeline& pipeline,
                        std::string static_root,
                        std::string camera_name,
                        std::string inference_name,
-                       std::string plc_name)
+                       std::string plc_name,
+                       ReviewQueue* review)
     : pipeline_(pipeline),
       host_(std::move(host)),
       port_(port),
       static_root_(std::move(static_root)),
       camera_name_(std::move(camera_name)),
       inference_name_(std::move(inference_name)),
-      plc_name_(std::move(plc_name)) {}
+      plc_name_(std::move(plc_name)),
+      review_(review) {}
 
 HttpServer::~HttpServer() {
     stop();
@@ -142,6 +234,7 @@ HttpResponse HttpServer::statusResponse() const {
          << ",\"shadow_mode\":" << (pipeline_.shadowMode() ? "true" : "false")
          << ",\"last_decision\":\"" << (recent.empty() ? "NONE" : toString(recent.front().decision)) << "\""
          << ",\"last_sequence\":" << (recent.empty() ? 0 : recent.front().sequence)
+         << ",\"review_pending\":" << (review_ ? review_->pendingCount() : 0)
          << "}";
     return HttpResponse{200, "application/json; charset=utf-8", body.str()};
 }
@@ -263,6 +356,12 @@ HttpResponse HttpServer::metricsResponse() const {
          << "# HELP edge_uplink_failures_total Uplink publish failures.\n"
          << "# TYPE edge_uplink_failures_total counter\n"
          << "edge_uplink_failures_total " << stats.uplink_failures << '\n'
+         << "# HELP edge_review_pending Units awaiting human disposition.\n"
+         << "# TYPE edge_review_pending gauge\n"
+         << "edge_review_pending " << (review_ ? review_->pendingCount() : 0) << '\n'
+         << "# HELP edge_review_reviewed_total Units with a signed disposition.\n"
+         << "# TYPE edge_review_reviewed_total counter\n"
+         << "edge_review_reviewed_total " << (review_ ? review_->reviewedCount() : 0) << '\n'
          << "# HELP edge_decision_latency_seconds Trigger-to-emit decision latency.\n"
          << "# TYPE edge_decision_latency_seconds histogram\n";
     for (std::size_t i = 0; i < kDecisionLatencyBucketsSeconds.size(); ++i) {
@@ -275,14 +374,112 @@ HttpResponse HttpServer::metricsResponse() const {
     return HttpResponse{200, "text/plain; version=0.0.4; charset=utf-8", body.str()};
 }
 
-HttpResponse HttpServer::handle(const std::string& method, const std::string& target) const {
-    if (method != "GET") {
-        return HttpResponse{405, "application/json; charset=utf-8", "{\"error\":\"method not allowed\"}"};
-    }
+void appendReviewItem(std::ostringstream& body, const ReviewItem& item, bool signature_valid) {
+    body << "{\"sequence\":" << item.sequence
+         << ",\"camera\":\"" << jsonEscape(item.camera_id) << "\""
+         << ",\"decision\":\"" << toString(item.model_decision) << "\""
+         << ",\"confidence\":" << item.confidence
+         << ",\"model_version\":" << item.model_version
+         << ",\"timestamp_ns\":" << item.timestamp_ns
+         << ",\"reason\":\"" << jsonEscape(item.reason) << "\""
+         << ",\"shadow\":" << (item.shadow ? "true" : "false")
+         << ",\"status\":\"" << jsonEscape(item.status) << "\""
+         << ",\"disposition\":\"" << jsonEscape(item.disposition) << "\""
+         << ",\"operator\":\"" << jsonEscape(item.operator_id) << "\""
+         << ",\"review_reason\":\"" << jsonEscape(item.review_reason) << "\""
+         << ",\"meaning\":\"" << jsonEscape(item.meaning) << "\""
+         << ",\"signature\":\"" << jsonEscape(item.signature) << "\""
+         << ",\"signature_valid\":" << (signature_valid ? "true" : "false")
+         << ",\"reviewed_at_ns\":" << item.reviewed_at_ns
+         << ",\"defects\":";
+    appendDefects(body, item.defects);
+    body << '}';
+}
 
+HttpResponse HttpServer::reviewResponse(const std::string& query) const {
+    if (!review_) {
+        return HttpResponse{200, "application/json; charset=utf-8", "[]"};
+    }
+    std::string status_filter = queryParam(query, "status");
+    if (status_filter.empty()) status_filter = "pending";
+    std::size_t limit = 50;
+    try {
+        limit = queryLimit(query);
+    } catch (const std::exception&) {
+        return HttpResponse{400, "application/json; charset=utf-8", "{\"error\":\"invalid limit\"}"};
+    }
+    limit = std::max<std::size_t>(1, std::min<std::size_t>(limit, 200));
+
+    auto items = review_->all();
+    std::vector<ReviewItem> filtered;
+    for (const auto& item : items) {
+        if (status_filter == "all" || item.status == status_filter) filtered.push_back(item);
+    }
+    if (filtered.size() > limit) filtered.resize(limit);
+
+    std::ostringstream body;
+    body << '[';
+    for (std::size_t i = 0; i < filtered.size(); ++i) {
+        if (i != 0) body << ',';
+        appendReviewItem(body, filtered[i], review_->verify(filtered[i]));
+    }
+    body << ']';
+    return HttpResponse{200, "application/json; charset=utf-8", body.str()};
+}
+
+HttpResponse HttpServer::reviewDispositionResponse(SequenceId sequence, const std::string& body) const {
+    if (!review_) {
+        return HttpResponse{404, "application/json; charset=utf-8", "{\"error\":\"review queue disabled\"}"};
+    }
+    ReviewRequest request;
+    request.disposition = bodyField(body, "disposition");
+    request.operator_id = bodyField(body, "operator");
+    request.reason = bodyField(body, "reason");
+    const auto meaning = bodyField(body, "meaning");
+    if (!meaning.empty()) request.meaning = meaning;
+
+    std::string error;
+    ReviewItem updated;
+    if (!review_->disposition(sequence, request, error, &updated)) {
+        int status = 400;
+        if (error.find("not found") != std::string::npos) status = 404;
+        else if (error.find("already reviewed") != std::string::npos) status = 409;
+        return HttpResponse{status, "application/json; charset=utf-8",
+                            "{\"error\":\"" + jsonEscape(error) + "\"}"};
+    }
+    std::ostringstream output;
+    appendReviewItem(output, updated, review_->verify(updated));
+    return HttpResponse{200, "application/json; charset=utf-8", output.str()};
+}
+
+HttpResponse HttpServer::handle(const std::string& method, const std::string& target) const {
+    return handle(method, target, std::string());
+}
+
+HttpResponse HttpServer::handle(const std::string& method, const std::string& target,
+                                const std::string& body) const {
     const auto query_pos = target.find('?');
     const auto path = target.substr(0, query_pos);
     const auto query = query_pos == std::string::npos ? std::string() : target.substr(query_pos + 1);
+
+    if (method == "POST") {
+        if (path.rfind("/api/review/", 0) == 0) {
+            const auto id_text = path.substr(12);
+            if (id_text.empty() || id_text.find_first_not_of("0123456789") != std::string::npos) {
+                return HttpResponse{400, "application/json; charset=utf-8", "{\"error\":\"invalid sequence\"}"};
+            }
+            try {
+                const auto sequence = static_cast<SequenceId>(std::stoul(id_text));
+                return reviewDispositionResponse(sequence, body);
+            } catch (const std::exception&) {
+                return HttpResponse{400, "application/json; charset=utf-8", "{\"error\":\"invalid sequence\"}"};
+            }
+        }
+        return HttpResponse{405, "application/json; charset=utf-8", "{\"error\":\"method not allowed\"}"};
+    }
+    if (method != "GET") {
+        return HttpResponse{405, "application/json; charset=utf-8", "{\"error\":\"method not allowed\"}"};
+    }
 
     if (path == "/api/health") {
         return HttpResponse{200, "application/json; charset=utf-8",
@@ -292,6 +489,7 @@ HttpResponse HttpServer::handle(const std::string& method, const std::string& ta
     if (path == "/api/status") return statusResponse();
     if (path == "/api/results") return resultsResponse(query);
     if (path == "/api/defects") return defectsResponse(query);
+    if (path == "/api/review") return reviewResponse(query);
     if (path.rfind("/api/", 0) == 0) {
         return HttpResponse{404, "application/json; charset=utf-8", "{\"error\":\"unknown endpoint\"}"};
     }
@@ -355,12 +553,16 @@ void HttpServer::serveLoop() {
         const auto request = readRequest(client);
         std::string method = "GET";
         std::string target = "/";
-        const auto line_end = request.find("\r\n");
-        if (line_end != std::string::npos) {
-            std::istringstream first_line(request.substr(0, line_end));
+        std::string body;
+        const auto header_end = request.find("\r\n\r\n");
+        const auto head = header_end == std::string::npos ? request : request.substr(0, header_end);
+        if (header_end != std::string::npos) body = request.substr(header_end + 4);
+        const auto line_end = head.find("\r\n");
+        if (line_end != std::string::npos || !head.empty()) {
+            std::istringstream first_line(line_end == std::string::npos ? head : head.substr(0, line_end));
             first_line >> method >> target;
         }
-        const auto response = handle(method, target);
+        const auto response = handle(method, target, body);
         std::ostringstream wire;
         wire << "HTTP/1.1 " << response.status << " " << reasonPhrase(response.status) << "\r\n"
              << "Content-Type: " << response.content_type << "\r\n"

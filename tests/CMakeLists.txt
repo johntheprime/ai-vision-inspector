@@ -11,6 +11,7 @@ edge_add_test(test_config)
 edge_add_test(test_journal)
 edge_add_test(test_http)
 edge_add_test(test_metrics)
+edge_add_test(test_review)
 
 if(EDGE_WITH_MODBUS)
     edge_add_test(test_modbus)

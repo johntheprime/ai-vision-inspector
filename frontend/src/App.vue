@@ -8,6 +8,12 @@ const status = ref({
   last_decision: 'NONE', last_sequence: 0
 })
 const results = ref([])
+const reviews = ref([])
+const reviewStatus = ref('pending')
+const reviewTarget = ref(null)
+const reviewForm = ref({ disposition: 'PASS', operator: '', reason: '', meaning: 'human disposition' })
+const reviewError = ref('')
+const reviewBusy = ref(false)
 const selected = ref(null)
 const connected = ref(false)
 const updatedAt = ref('')
@@ -15,16 +21,71 @@ let timer = null
 
 async function poll() {
   try {
-    const [statusResponse, resultsResponse] = await Promise.all([
+    const [statusResponse, resultsResponse, reviewResponse] = await Promise.all([
       fetch('/api/status'),
-      fetch('/api/results?limit=20')
+      fetch('/api/results?limit=20'),
+      fetch(`/api/review?status=${reviewStatus.value}&limit=50`)
     ])
     status.value = await statusResponse.json()
     results.value = await resultsResponse.json()
+    reviews.value = await reviewResponse.json()
     connected.value = true
     updatedAt.value = new Date().toLocaleTimeString('zh-CN', { hour12: false })
   } catch (error) {
     connected.value = false
+  }
+}
+
+async function loadReviews(status) {
+  if (status) reviewStatus.value = status
+  try {
+    const response = await fetch(`/api/review?status=${reviewStatus.value}&limit=50`)
+    reviews.value = await response.json()
+  } catch (error) {
+    connected.value = false
+  }
+}
+
+function openReview(item) {
+  reviewTarget.value = item
+  reviewForm.value = {
+    disposition: item.decision === 'PASS' ? 'PASS' : 'FAIL',
+    operator: '',
+    reason: '',
+    meaning: 'human disposition'
+  }
+  reviewError.value = ''
+}
+
+function closeReview() {
+  reviewTarget.value = null
+  reviewError.value = ''
+}
+
+async function submitReview() {
+  if (!reviewForm.value.operator.trim() || !reviewForm.value.reason.trim()) {
+    reviewError.value = '请填写操作员和复核理由'
+    return
+  }
+  reviewBusy.value = true
+  reviewError.value = ''
+  try {
+    const response = await fetch(`/api/review/${reviewTarget.value.sequence}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(reviewForm.value)
+    })
+    const data = await response.json()
+    if (!response.ok) {
+      reviewError.value = data.error || '提交失败'
+    } else {
+      reviewTarget.value = null
+      await poll()
+    }
+  } catch (error) {
+    reviewError.value = '网络错误，未保存复核'
+  } finally {
+    reviewBusy.value = false
   }
 }
 
@@ -155,6 +216,59 @@ function closeDetail() {
 
       <section class="panel">
         <div class="panel-head">
+          <div>
+            <h2>人工复核队列</h2>
+            <span class="hint">影子模式与 UNKNOWN 单元须人工判定并电子签名</span>
+          </div>
+          <div class="review-tabs">
+            <button :class="['tab-button', reviewStatus === 'pending' ? 'active' : '']" @click="loadReviews('pending')">
+              待复核 {{ status.review_pending || 0 }}
+            </button>
+            <button :class="['tab-button', reviewStatus === 'all' ? 'active' : '']" @click="loadReviews('all')">
+              全部
+            </button>
+          </div>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>序号</th>
+              <th>模型判定</th>
+              <th>相机</th>
+              <th>原因</th>
+              <th>状态</th>
+              <th>复核结果</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="item in reviews" :key="`review-${item.sequence}`">
+              <td class="mono">#{{ item.sequence }}</td>
+              <td><span :class="decisionClass(item.decision)">{{ item.decision }}</span></td>
+              <td class="mono">{{ item.camera || '-' }}</td>
+              <td class="reason">{{ item.reason }}</td>
+              <td>{{ item.status === 'pending' ? '待复核' : '已复核' }}</td>
+              <td>
+                <template v-if="item.status === 'reviewed'">
+                  <span :class="decisionClass(item.disposition)">{{ item.disposition }}</span>
+                  <span class="hint"> · {{ item.operator }} · 签名有效 {{ item.signature_valid ? '是' : '否' }}</span>
+                </template>
+                <span v-else class="hint">—</span>
+              </td>
+              <td>
+                <button v-if="item.status === 'pending'" class="detail-button" @click="openReview(item)">复核</button>
+                <span v-else class="hint">{{ item.review_reason }}</span>
+              </td>
+            </tr>
+            <tr v-if="reviews.length === 0">
+              <td colspan="7" class="empty">当前没有需要复核的单元</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
           <h2>最近检测记录</h2>
           <span class="hint">点击任意行查看缺陷详情 · 自动刷新 1s</span>
         </div>
@@ -189,6 +303,47 @@ function closeDetail() {
         </table>
       </section>
     </main>
+
+    <div v-if="reviewTarget" class="drawer-backdrop" @click.self="closeReview">
+      <aside class="drawer review-drawer">
+        <header class="drawer-head">
+          <div>
+            <h2>人工复核 #{{ reviewTarget.sequence }}</h2>
+            <span class="hint">模型判定 {{ reviewTarget.decision }} · {{ reviewTarget.reason }}</span>
+          </div>
+          <button class="close-button" aria-label="关闭" @click="closeReview">×</button>
+        </header>
+        <div class="review-form">
+          <label class="field">
+            <span class="label">实际处置判定</span>
+            <select v-model="reviewForm.disposition">
+              <option value="PASS">PASS · 放行</option>
+              <option value="FAIL">FAIL · 拦截/剔除</option>
+            </select>
+          </label>
+          <label class="field">
+            <span class="label">操作员（电子签名主体）</span>
+            <input v-model="reviewForm.operator" type="text" placeholder="例如 alice" autocomplete="off" />
+          </label>
+          <label class="field">
+            <span class="label">复核理由</span>
+            <textarea v-model="reviewForm.reason" rows="3" placeholder="描述复核依据，例如复检未见污染物"></textarea>
+          </label>
+          <label class="field">
+            <span class="label">签名含义</span>
+            <input v-model="reviewForm.meaning" type="text" />
+          </label>
+          <p v-if="reviewError" class="review-error">{{ reviewError }}</p>
+          <div class="review-actions">
+            <button class="detail-button" @click="closeReview">取消</button>
+            <button class="primary-button" :disabled="reviewBusy" @click="submitReview">
+              {{ reviewBusy ? '提交中…' : '电子签名并提交' }}
+            </button>
+          </div>
+          <p class="hint">提交后处置不可修改；签名绑定序号、处置、操作员、理由、含义与时间戳。</p>
+        </div>
+      </aside>
+    </div>
 
     <div v-if="selected" class="drawer-backdrop" @click.self="closeDetail">
       <aside class="drawer">

@@ -56,6 +56,17 @@ stale_timeout_ms=2000
 
 The decision block occupies ten 16-bit holding registers starting at `register_base` (40001 = 0): sequence hi/lo, decision, confidence, model version, timestamp hi/lo, heartbeat toggle, FNV-1a checksum, acknowledge. The edge node clears the acknowledge register on publish and polls it until the PLC sets a non-zero value within `decision_timeout_ms`. Missing acknowledgement is treated as a rejected write: UNKNOWN → reject plus retry. `configs/edge_node.production.ini` combines this with the real camera, Paddle and PostgreSQL backends.
 
+## Review queue and e-signatures
+
+```ini
+[review]
+enabled=true
+path=/var/lib/edge-ai/review.jsonl
+signing_key=CHANGE_ME_REVIEW_KEY
+```
+
+Shadow-mode and UNKNOWN units enter the review queue and appear in the dashboard. Dispositions are append-only and HMAC-SHA256 signed; keep `signing_key` secret and provision it per site. Pending counts appear in `/api/status` (`review_pending`) and `/metrics` (`edge_review_pending`).
+
 ## Build
 
 ```bash

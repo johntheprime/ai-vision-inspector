@@ -77,6 +77,13 @@ struct EdgeConfig {
         std::size_t recent_limit{200};
     } server;
 
+    struct Review {
+        bool enabled{true};
+        std::string path{"review.jsonl"};
+        // HMAC-SHA256 key for human disposition e-signatures. Change in production.
+        std::string signing_key{"edge-review-local-key"};
+    } review;
+
     static EdgeConfig defaults();
     bool loadFile(const std::string& path, std::string& error);
 };

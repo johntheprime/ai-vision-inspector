@@ -159,6 +159,9 @@ bool EdgeConfig::loadFile(const std::string& path, std::string& error) {
         else if (qualified == "server.port") { std::uint32_t port = 0; if (!parseUInt(value, port, error, qualified)) return false; server.port = static_cast<std::uint16_t>(port); }
         else if (qualified == "server.static_root") server.static_root = value;
         else if (qualified == "server.recent_limit") { std::uint32_t limit = 0; if (!parseUInt(value, limit, error, qualified)) return false; server.recent_limit = limit; }
+        else if (qualified == "review.enabled") { if (!parseBool(value, review.enabled, error, qualified)) return false; }
+        else if (qualified == "review.path") review.path = value;
+        else if (qualified == "review.signing_key") review.signing_key = value;
         else EDGE_LOG_WARNING("unknown config key ignored: " << qualified);
     }
 

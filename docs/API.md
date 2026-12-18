@@ -10,6 +10,8 @@ The edge service listens on port 8080 by default. nginx proxies `/api/` to it an
 | `GET /api/status` | Lifetime counters, uptime, model version, backend names, `shadow_mode`, last decision |
 | `GET /api/results?limit=20` | Newest unit decisions, including defect details |
 | `GET /api/defects?limit=20` | Newest FAIL/UNKNOWN decisions with defect details |
+| `GET /api/review?status=<pending/all>&limit=50` | Human review queue for shadow-mode and UNKNOWN units |
+| `POST /api/review/{sequence}` | Record an e-signed human disposition (`PASS` / `FAIL`) |
 | `GET /metrics` | Prometheus exposition: decision counters, latency histogram, failure counters, health, mode, model version |
 
 `limit` is clamped to 1–200. API responses are `application/json; charset=utf-8`; `/metrics` is `text/plain; version=0.0.4; charset=utf-8`.
@@ -51,3 +53,19 @@ The edge service listens on port 8080 by default. nginx proxies `/api/` to it an
 - PASS results have an empty `defects` array. `/api/defects` omits PASS results entirely.
 
 The same `camera`, `defects` and `shadow` fields are written to `journal.jsonl` (the shadow flag is part of the checksum) and, with `database.backend=postgres`, to `inspection_results.camera_id`, `inspection_results.defect_details` (JSONB) and `inspection_results.shadow`.
+
+## Human review queue
+
+Every shadow-mode and UNKNOWN result is enqueued in `ReviewQueue` and persisted to `review.jsonl` as append-only `queued` / `reviewed` events. `GET /api/review` returns items with model decision, camera, reason, defects, `status` (`pending` / `reviewed`), `disposition`, `operator`, `review_reason`, `meaning`, `signature`, `signature_valid` and timestamps.
+
+`POST /api/review/{sequence}` records the human disposition:
+
+```json
+{"disposition": "PASS", "operator": "alice", "reason": "manual check, no visible contamination", "meaning": "human disposition"}
+```
+
+- `disposition` must be `PASS` or `FAIL`; `operator` and `reason` are required, `meaning` defaults to `human disposition`.
+- The edge node computes an HMAC-SHA256 signature over `sequence|disposition|operator|reason|meaning|reviewed_at_ns` using `review.signing_key`. `signature_valid` reports verification on read.
+- A reviewed disposition is immutable: a second POST returns `409`. Unknown sequence returns `404`; invalid fields return `400`.
+- `GET /api/status` includes `review_pending`; `/metrics` exposes `edge_review_pending` and `edge_review_reviewed_total`.
+- Config keys: `[review] enabled`, `path`, `signing_key` (replace the default key in production).

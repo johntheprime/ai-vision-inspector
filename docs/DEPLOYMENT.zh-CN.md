@@ -56,6 +56,17 @@ stale_timeout_ms=2000
 
 判定块从 `register_base`（40001 对应 0）开始占用十个 16 位保持寄存器：序列号高/低字、判定、置信度、模型版本、时间戳高/低字、心跳翻转位、FNV-1a 校验和、应答。边缘节点发布时清应答寄存器，并在 `decision_timeout_ms` 内轮询直到 PLC 写入非零值。未收到应答视为写入被拒绝：UNKNOWN → 剔除并重试。`configs/edge_node.production.ini` 将此与真实相机、Paddle 和 PostgreSQL 后端组合在一起。
 
+## 复核队列与电子签名
+
+```ini
+[review]
+enabled=true
+path=/var/lib/edge-ai/review.jsonl
+signing_key=CHANGE_ME_REVIEW_KEY
+```
+
+影子模式与 UNKNOWN 单元进入复核队列并显示在看板。处置仅追加且使用 HMAC-SHA256 签名；`signing_key` 必须保密并按现场配置。待复核数量出现在 `/api/status`（`review_pending`）与 `/metrics`（`edge_review_pending`）。
+
 ## 构建
 
 ```bash

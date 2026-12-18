@@ -101,6 +101,7 @@ void Pipeline::emit(const UnitResult& result) {
         ? static_cast<double>(emitted_at - result.timestamp_ns) / 1e9
         : 0.0;
 
+    ResultSink sink;
     {
         std::lock_guard<std::mutex> lock(results_mutex_);
         if (!journal_ok) ++stats_.journal_failures;
@@ -125,12 +126,19 @@ void Pipeline::emit(const UnitResult& result) {
         if (result.decision == Decision::Unknown) ++stats_.unknown;
         recent_.push_back(result);
         while (recent_.size() > recent_limit_) recent_.pop_front();
+        sink = result_sink_;
     }
+    if (sink) sink(result);
 
     EDGE_LOG_INFO("unit=" << result.sequence
                   << " decision=" << toString(result.decision)
                   << " confidence=" << result.confidence
                   << " reason=" << result.reason);
+}
+
+void Pipeline::setResultSink(ResultSink sink) {
+    std::lock_guard<std::mutex> lock(results_mutex_);
+    result_sink_ = std::move(sink);
 }
 
 void Pipeline::processOne() {

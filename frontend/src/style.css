@@ -124,6 +124,46 @@ td { padding: 10px 8px; border-bottom: 1px solid #f0f2f5; }
 .defect-type { font-weight: 600; color: #b52323; }
 .defect-reason { margin: 8px 0 4px; color: #4a5563; line-height: 1.5; }
 
+.review-tabs { display: flex; gap: 8px; }
+.tab-button {
+  border: 1px solid #e3e8ee;
+  background: #f8fafc;
+  color: #4a5563;
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.tab-button.active { background: #eaf2fd; border-color: #b9d4f5; color: #3f6ba8; font-weight: 600; }
+.review-drawer { width: min(460px, 100%); }
+.review-form { display: flex; flex-direction: column; gap: 16px; }
+.field { display: flex; flex-direction: column; gap: 6px; }
+.field input, .field select, .field textarea {
+  width: 100%;
+  border: 1px solid #cfd8e3;
+  border-radius: 8px;
+  padding: 9px 10px;
+  font: inherit;
+  color: #1c2430;
+  background: #fff;
+}
+.field input:focus, .field select:focus, .field textarea:focus {
+  outline: 2px solid #b9d4f5;
+  border-color: #3f6ba8;
+}
+.review-actions { display: flex; justify-content: flex-end; gap: 10px; }
+.primary-button {
+  border: 1px solid #3f6ba8;
+  background: #3f6ba8;
+  color: #fff;
+  border-radius: 6px;
+  padding: 7px 14px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.primary-button:disabled { opacity: 0.6; cursor: default; }
+.review-error { margin: 0; color: #b52323; font-size: 13px; }
+
 @media (max-width: 1000px) {
   .cards { grid-template-columns: repeat(2, 1fr); }
   .health-grid { grid-template-columns: repeat(2, 1fr); }

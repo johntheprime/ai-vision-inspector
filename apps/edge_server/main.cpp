@@ -5,12 +5,14 @@
 #include "Logger.hpp"
 #include "Pipeline.hpp"
 #include "Preprocessor.hpp"
+#include "ReviewQueue.hpp"
 
 #include <atomic>
 #include <chrono>
 #include <csignal>
 #include <exception>
 #include <iostream>
+#include <memory>
 #include <string>
 #include <thread>
 
@@ -77,9 +79,23 @@ int main(int argc, char** argv) {
                                 preprocessor, aggregator, options, config.server.recent_limit);
         if (!pipeline.initialize()) return 3;
 
+        std::unique_ptr<edge::ReviewQueue> review;
+        if (config.review.enabled) {
+            review = std::make_unique<edge::ReviewQueue>(config.review.path, config.review.signing_key);
+            if (!review->open()) {
+                std::cerr << "Cannot open review queue: " << config.review.path << '\n';
+                return 6;
+            }
+            auto* review_ptr = review.get();
+            pipeline.setResultSink([review_ptr](const edge::UnitResult& result) {
+                review_ptr->observe(result);
+            });
+        }
+
         edge::HttpServer server(pipeline, config.server.host, config.server.port,
                                 config.server.static_root,
-                                camera->name(), inference->name(), plc->name());
+                                camera->name(), inference->name(), plc->name(),
+                                review.get());
         if (!server.start()) return 5;
 
         std::signal(SIGINT, onSignal);

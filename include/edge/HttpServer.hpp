@@ -10,6 +10,8 @@
 
 namespace edge {
 
+class ReviewQueue;
+
 struct HttpResponse {
     int status{200};
     std::string content_type{"application/json; charset=utf-8"};
@@ -24,13 +26,16 @@ public:
                std::string static_root,
                std::string camera_name,
                std::string inference_name,
-               std::string plc_name);
+               std::string plc_name,
+               ReviewQueue* review = nullptr);
 
     ~HttpServer();
 
     bool start();
     void stop();
     HttpResponse handle(const std::string& method, const std::string& target) const;
+    HttpResponse handle(const std::string& method, const std::string& target,
+                        const std::string& body) const;
 
 private:
     void serveLoop();
@@ -38,6 +43,8 @@ private:
     HttpResponse resultsResponse(const std::string& query) const;
     HttpResponse defectsResponse(const std::string& query) const;
     HttpResponse metricsResponse() const;
+    HttpResponse reviewResponse(const std::string& query) const;
+    HttpResponse reviewDispositionResponse(SequenceId sequence, const std::string& body) const;
 
     const Pipeline& pipeline_;
     std::string host_;
@@ -46,6 +53,7 @@ private:
     std::string camera_name_;
     std::string inference_name_;
     std::string plc_name_;
+    ReviewQueue* review_{nullptr};
 
     std::chrono::steady_clock::time_point started_{std::chrono::steady_clock::now()};
     int listen_fd_{-1};

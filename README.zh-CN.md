@@ -60,6 +60,9 @@ Modbus PLC 约定是从 `plc.register_base` 开始的十寄存器判定块：序
 | `GET /api/status` | 计数器、运行时间、模型版本、最近一次判定 |
 | `GET /api/results?limit=20` | 最近的产品判定，含逐项缺陷详情与来源相机 |
 | `GET /api/defects?limit=20` | 最近的 FAIL/UNKNOWN 判定，含缺陷详情 |
+| `GET /api/review` | 人工复核队列（影子/UNKNOWN 单元） |
+| `POST /api/review/{sequence}` | 电子签名人工处置（`PASS` / `FAIL`） |
+| `GET /metrics` | 供监控使用的 Prometheus 指标 |
 
 nginx 将 `/api/` 代理到 8080 端口的 `edge_server`，并托管构建好的前端。
 
