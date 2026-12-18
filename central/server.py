@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -357,9 +358,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--archive-dir", default=None)
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8090)
-    parser.add_argument("--signing-key", default="central-dev-key")
+    parser.add_argument("--signing-key",
+                        default=os.environ.get("CENTRAL_SIGNING_KEY", "central-dev-key"))
     parser.add_argument("--retention-days", type=int, default=365)
     args = parser.parse_args(argv)
+    if args.signing_key in ("central-dev-key", ""):
+        print("warning: CENTRAL_SIGNING_KEY is not configured; using the development key",
+              file=sys.stderr, flush=True)
     service = CentralService(args.db, args.archive_dir, args.signing_key, args.retention_days)
     server = make_server(service, args.host, args.port)
     print(f"central control plane listening on http://{args.host}:{args.port} "

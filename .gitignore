@@ -14,6 +14,15 @@ build-*/
 frontend/.vite/
 training/generated/
 training/__pycache__/
+central/__pycache__/
+# Central control plane runtime state (SQLite DB, archive blobs, exported reports)
+central/*.db
+central/*.db-*
+central/archive/
+central/*.jsonl
+review.jsonl
+mes_outbox.jsonl
+central_validation*.json
 # Trained/inference models, virtualenv and captured/generated images are build outputs.
 # Never commit them: they bloat the repository. Scripts and docs are the source of truth.
 training/.venv/

@@ -1,0 +1,19 @@
+[Unit]
+Description=Edge AI central control plane
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/edge-ai
+EnvironmentFile=/etc/edge-ai/central.env
+ExecStart=/usr/bin/python3 -m central.server --db /var/lib/edge-ai/central.db --archive-dir /var/lib/edge-ai/archive --host 0.0.0.0 --port 8090
+Restart=always
+RestartSec=2
+KillSignal=SIGTERM
+TimeoutStopSec=10
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
