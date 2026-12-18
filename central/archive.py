@@ -161,29 +161,38 @@ class Archive:
             return {"sha256": sha256, "legal_hold": bool(hold)}
 
     def purge_expired(self, actor: str, role: str,
-                      now: datetime | None = None) -> dict:
+                      now: datetime | None = None, dry_run: bool = False) -> dict:
         now_dt = now or datetime.now(timezone.utc)
         with self.lock:
             rows = self.db.execute(
                 "SELECT * FROM archive_blobs WHERE purged_at IS NULL AND legal_hold = 0"
             ).fetchall()
+            expired = [row for row in rows if _parse_iso(row["retention_until"]) <= now_dt]
+            if dry_run:
+                return {
+                    "purged": 0,
+                    "would_purge": len(expired),
+                    "shas": [row["sha256"] for row in expired],
+                    "now": now_dt.isoformat(),
+                    "dry_run": True,
+                }
             purged = []
-            for row in rows:
-                if _parse_iso(row["retention_until"]) <= now_dt:
-                    path = Path(row["storage_path"])
-                    try:
-                        path.unlink()
-                    except FileNotFoundError:
-                        pass
-                    self.db.execute(
-                        "UPDATE archive_blobs SET purged_at = ? WHERE sha256 = ?",
-                        (now_dt.isoformat(), row["sha256"]))
-                    purged.append(row["sha256"])
+            for row in expired:
+                path = Path(row["storage_path"])
+                try:
+                    path.unlink()
+                except FileNotFoundError:
+                    pass
+                self.db.execute(
+                    "UPDATE archive_blobs SET purged_at = ? WHERE sha256 = ?",
+                    (now_dt.isoformat(), row["sha256"]))
+                purged.append(row["sha256"])
             self.db.commit()
             if purged:
                 self.audit.append(actor, role, "archive.purge", {
                     "count": len(purged), "shas": purged, "now": now_dt.isoformat()})
-            return {"purged": len(purged), "shas": purged, "now": now_dt.isoformat()}
+            return {"purged": len(purged), "shas": purged,
+                    "now": now_dt.isoformat(), "dry_run": False}
 
     def request_purge(self, sha256: str, actor: str, role: str,
                       now: datetime | None = None) -> dict:

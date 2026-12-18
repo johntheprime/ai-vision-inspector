@@ -17,6 +17,7 @@ import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+from . import validation, verification
 from .errors import CentralError, NotFoundError
 from .service import CentralService
 
@@ -133,6 +134,15 @@ class CentralHandler(BaseHTTPRequestHandler):
             if resource == "monitoring":
                 self._handle_monitoring(method, segments, query, body, user, role, permissions)
                 return
+            if resource == "validation":
+                self._handle_validation(method, segments, query, body, user, role, permissions)
+                return
+            if resource == "verification":
+                self._require(permissions, "audit_read")
+                if method == "GET" and segments[3:] == ["esignatures"]:
+                    self._send(200, verification.verify_esignatures(service))
+                    return
+                raise NotFoundError("unknown verification endpoint")
             if resource == "audit":
                 self._require(permissions, "audit_read")
                 if method == "GET" and len(segments) == 4 and segments[3] == "verify":
@@ -274,7 +284,8 @@ class CentralHandler(BaseHTTPRequestHandler):
                     now = datetime.fromisoformat(str(body["now"]))
                 except ValueError as exc:
                     raise ValueError("now must be an ISO timestamp") from exc
-            self._send(200, service.archive.purge_expired(user, role, now))
+            self._send(200, service.archive.purge_expired(
+                user, role, now, dry_run=bool(body.get("dry_run", False))))
             return
         if len(segments) == 6 and segments[3] == "blobs" and segments[5] == "legal-hold" \
                 and method == "POST":
@@ -307,6 +318,32 @@ class CentralHandler(BaseHTTPRequestHandler):
             self._send(200, service.monitoring.summary(query.get("line_id")))
             return
         raise NotFoundError("unknown monitoring endpoint")
+
+    def _handle_validation(self, method, segments, query, body, user, role, permissions) -> None:
+        service = self.service
+        if method == "GET" and segments[3:] == ["reports"]:
+            self._require(permissions, "read")
+            limit = int(query.get("limit", "50"))
+            reports = validation.list_reports(service, query.get("protocol"), limit)
+            self._send(200, {"reports": reports, "count": len(reports)})
+            return
+        if method == "POST" and segments[3:] == ["runs"]:
+            self._require(permissions, "esign")
+            signer, meaning = self._signer_check(body, user)
+            protocol = str(body.get("protocol", "ALL")).upper()
+            report = validation.run_validation(
+                protocol, service.signing_key, signer, meaning)
+            stored = validation.save_report(service, report, user, role)
+            self._send(201, stored)
+            return
+        if method == "POST" and len(segments) == 6 and segments[3] == "reports" \
+                and segments[5] == "review":
+            self._require(permissions, "esign")
+            signer, meaning = self._signer_check(body, user)
+            stored = validation.apply_review(service, segments[4], signer, meaning, role)
+            self._send(200, stored)
+            return
+        raise NotFoundError("unknown validation endpoint")
 
 
 def make_server(service: CentralService, host: str = "127.0.0.1", port: int = 8090) -> ThreadingHTTPServer:

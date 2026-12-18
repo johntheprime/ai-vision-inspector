@@ -93,6 +93,18 @@ CREATE TABLE IF NOT EXISTS metric_samples (
     payload     TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS validation_reports (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    report_id    TEXT NOT NULL UNIQUE,
+    protocol     TEXT NOT NULL,
+    status       TEXT NOT NULL CHECK (status IN ('PASS', 'FAIL')),
+    operator     TEXT NOT NULL,
+    reviewer     TEXT,
+    report_json  TEXT NOT NULL,
+    created_at   TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_archive_records_line ON archive_records (line_id, id DESC);
 CREATE INDEX IF NOT EXISTS idx_audit_events_id ON audit_events (id);
 CREATE INDEX IF NOT EXISTS idx_metric_samples_line ON metric_samples (line_id, id DESC);
+CREATE INDEX IF NOT EXISTS idx_validation_reports_protocol ON validation_reports (protocol, id DESC);
