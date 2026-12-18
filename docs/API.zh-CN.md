@@ -10,8 +10,13 @@ English version: [API.md](API.md)
 | `GET /api/status` | 累计计数、运行时间、模型版本、后端名称、`shadow_mode`、最近判定 |
 | `GET /api/results?limit=20` | 最近的单品判定，含缺陷详情 |
 | `GET /api/defects?limit=20` | 最近的 FAIL/UNKNOWN 判定，含缺陷详情 |
+| `GET /metrics` | Prometheus 指标：判定计数、延迟直方图、故障计数、健康、模式、模型版本 |
 
-`limit` 被限制在 1–200。所有响应均为 `application/json; charset=utf-8`。
+`limit` 被限制在 1–200。API 响应为 `application/json; charset=utf-8`；`/metrics` 为 `text/plain; version=0.0.4; charset=utf-8`。
+
+## Prometheus 指标
+
+`GET /metrics` 暴露 `edge_units_total{decision="PASS|FAIL|UNKNOWN"}`、`edge_units_per_minute`、`edge_uptime_seconds`、`edge_shadow_mode`、`edge_plc_healthy`、`edge_model_version_info{version="N"}`，计数器 `edge_plc_errors_total`、`edge_camera_timeouts_total`、`edge_camera_qc_failures_total`、`edge_preprocessing_failures_total`、`edge_inference_failures_total`、`edge_deadline_misses_total`、`edge_journal_failures_total`、`edge_uplink_failures_total`，以及 `edge_decision_latency_seconds` 直方图（触发到发出，0.05–2 s 桶及 `+Inf`）。该端点刻意放在 `/api/` 之外，便于抓取代理在监控网段暴露。
 
 ## 判定对象
 

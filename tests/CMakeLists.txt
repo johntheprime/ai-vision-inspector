@@ -10,6 +10,7 @@ edge_add_test(test_pipeline)
 edge_add_test(test_config)
 edge_add_test(test_journal)
 edge_add_test(test_http)
+edge_add_test(test_metrics)
 
 if(EDGE_WITH_MODBUS)
     edge_add_test(test_modbus)

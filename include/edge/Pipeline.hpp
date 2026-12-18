@@ -5,6 +5,7 @@
 #include "Preprocessor.hpp"
 #include "Types.hpp"
 
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -14,6 +15,10 @@
 #include <vector>
 
 namespace edge {
+
+// Prometheus histogram boundaries (seconds) for trigger-to-emit latency.
+inline constexpr std::array<double, 8> kDecisionLatencyBucketsSeconds{
+    0.05, 0.1, 0.2, 0.3, 0.5, 0.75, 1.0, 2.0};
 
 struct PipelineOptions {
     std::uint32_t decision_timeout_ms{500};
@@ -27,6 +32,17 @@ struct PipelineStats {
     std::uint64_t pass{0};
     std::uint64_t fail{0};
     std::uint64_t unknown{0};
+    std::uint64_t plc_errors{0};
+    std::uint64_t camera_timeouts{0};
+    std::uint64_t camera_qc_failures{0};
+    std::uint64_t preprocessing_failures{0};
+    std::uint64_t inference_failures{0};
+    std::uint64_t deadline_misses{0};
+    std::uint64_t journal_failures{0};
+    std::uint64_t uplink_failures{0};
+    std::uint64_t latency_count{0};
+    double latency_sum_seconds{0.0};
+    std::array<std::uint64_t, kDecisionLatencyBucketsSeconds.size()> latency_buckets{};
 };
 
 class Pipeline {
@@ -53,6 +69,8 @@ public:
     std::vector<UnitResult> recentResults(std::size_t limit) const;
     PipelineStats stats() const;
     std::uint32_t unknownCount() const;
+    std::uint32_t modelVersion() const { return inference_.modelVersion(); }
+    double unitsPerMinute() const;
     bool plcHealthy() const { return plc_healthy_.load(); }
     bool shadowMode() const { return options_.shadow_mode; }
 
@@ -74,6 +92,7 @@ private:
 
     mutable std::mutex results_mutex_;
     std::deque<UnitResult> recent_;
+    std::deque<TimestampNs> emit_times_;
     PipelineStats stats_;
 
     std::atomic<bool> stop_{false};

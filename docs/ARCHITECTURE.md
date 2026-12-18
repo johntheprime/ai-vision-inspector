@@ -233,7 +233,7 @@ Failure modes are explicit: camera disconnect → line alarm + fail-closed; GPU 
 - **Config service:** per-line thresholds and ROI, always bounded by the e-signed approved range.
 - **Audit service:** append-only, hash-chained records of every model promotion, threshold change, override, and decision release.
 - **Archive:** images + decision records retained under the SOP (retention period is an open decision).
-- **Monitoring:** Prometheus metrics — units/min, decision latency p50/p99, PASS/FAIL/UNKNOWN mix, anomaly-score distribution, Modbus errors, camera QC failures, active model version. Grafana dashboards and alert rules per line.
+- **Monitoring:** Prometheus metrics — units/min, decision latency p50/p99, PASS/FAIL/UNKNOWN mix, anomaly-score distribution, Modbus errors, camera QC failures, active model version. Grafana dashboards and alert rules per line. Edge-side exposition is implemented at `GET /metrics` (`HttpServer::metricsResponse`): decision counters, trigger-to-emit latency histogram, failure counters, `units/min`, health, mode and model-version info; central aggregation is part of `central/` (`monitoring.py`).
 - **Transport:** gRPC/protobuf for edge↔central RPC; S3-compatible object storage for images and artifacts. MQTT is not required for this scope.
 
 ---
@@ -385,7 +385,9 @@ This section is the live progress ledger. Update it whenever implementation chan
 | Data audit gate, hard-negative mining, active learning | §10 | Not started | Documentation only |
 | Central registry, config, audit, archive, monitoring | §8 | Not started | Design only; no `central/` code |
 | GxP e-signatures, IQ/OQ/PQ, retention enforcement | §9 | Not started | Design only |
-| Drain to backlog: metrics/Prometheus, HMI review queue, MES link | §8 | Not started | Not yet scoped into code |
+| Edge Prometheus metrics (`GET /metrics`) | §8 | Implemented, verified | Counters, latency histogram, `units/min`, health/mode/model info; `tests/test_metrics` |
+| HMI review queue / e-signed dispositions | §8, §9 | Not started | Planned: edge review queue and dashboard |
+| MES link (eBR record export) | §8 | Not started | Planned: MES record export interface |
 
 **Legend:** "verified" = built and tested locally with no external SDK; "code-complete, not SDK-compiled" = written against documented SDK APIs but requires the real SDK on the target machine; "not started" = no implementation.
 

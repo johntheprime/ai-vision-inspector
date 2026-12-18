@@ -213,6 +213,68 @@ HttpResponse HttpServer::defectsResponse(const std::string& query) const {
     return HttpResponse{200, "application/json; charset=utf-8", body.str()};
 }
 
+HttpResponse HttpServer::metricsResponse() const {
+    const auto stats = pipeline_.stats();
+    const auto uptime = std::chrono::duration_cast<std::chrono::seconds>(
+        std::chrono::steady_clock::now() - started_).count();
+
+    std::ostringstream body;
+    body << "# HELP edge_units_total Units decided, by decision.\n"
+         << "# TYPE edge_units_total counter\n"
+         << "edge_units_total{decision=\"PASS\"} " << stats.pass << '\n'
+         << "edge_units_total{decision=\"FAIL\"} " << stats.fail << '\n'
+         << "edge_units_total{decision=\"UNKNOWN\"} " << stats.unknown << '\n'
+         << "# HELP edge_units_per_minute Units decided in the last 60 seconds.\n"
+         << "# TYPE edge_units_per_minute gauge\n"
+         << "edge_units_per_minute " << pipeline_.unitsPerMinute() << '\n'
+         << "# HELP edge_uptime_seconds Process uptime.\n"
+         << "# TYPE edge_uptime_seconds gauge\n"
+         << "edge_uptime_seconds " << uptime << '\n'
+         << "# HELP edge_shadow_mode 1 when shadow mode is active (no PLC actuation).\n"
+         << "# TYPE edge_shadow_mode gauge\n"
+         << "edge_shadow_mode " << (pipeline_.shadowMode() ? 1 : 0) << '\n'
+         << "# HELP edge_plc_healthy 1 when the PLC heartbeat is healthy.\n"
+         << "# TYPE edge_plc_healthy gauge\n"
+         << "edge_plc_healthy " << (pipeline_.plcHealthy() ? 1 : 0) << '\n'
+         << "# HELP edge_model_version_info Active inference model version.\n"
+         << "# TYPE edge_model_version_info gauge\n"
+         << "edge_model_version_info{version=\"" << pipeline_.modelVersion() << "\"} 1\n"
+         << "# HELP edge_plc_errors_total PLC write/heartbeat fail-closed events.\n"
+         << "# TYPE edge_plc_errors_total counter\n"
+         << "edge_plc_errors_total " << stats.plc_errors << '\n'
+         << "# HELP edge_camera_timeouts_total Camera grab timeouts.\n"
+         << "# TYPE edge_camera_timeouts_total counter\n"
+         << "edge_camera_timeouts_total " << stats.camera_timeouts << '\n'
+         << "# HELP edge_camera_qc_failures_total Frames rejected by image quality checks.\n"
+         << "# TYPE edge_camera_qc_failures_total counter\n"
+         << "edge_camera_qc_failures_total " << stats.camera_qc_failures << '\n'
+         << "# HELP edge_preprocessing_failures_total Units with no generated tiles.\n"
+         << "# TYPE edge_preprocessing_failures_total counter\n"
+         << "edge_preprocessing_failures_total " << stats.preprocessing_failures << '\n'
+         << "# HELP edge_inference_failures_total Inference failures.\n"
+         << "# TYPE edge_inference_failures_total counter\n"
+         << "edge_inference_failures_total " << stats.inference_failures << '\n'
+         << "# HELP edge_deadline_misses_total Decisions past the decision deadline.\n"
+         << "# TYPE edge_deadline_misses_total counter\n"
+         << "edge_deadline_misses_total " << stats.deadline_misses << '\n'
+         << "# HELP edge_journal_failures_total Journal append failures.\n"
+         << "# TYPE edge_journal_failures_total counter\n"
+         << "edge_journal_failures_total " << stats.journal_failures << '\n'
+         << "# HELP edge_uplink_failures_total Uplink publish failures.\n"
+         << "# TYPE edge_uplink_failures_total counter\n"
+         << "edge_uplink_failures_total " << stats.uplink_failures << '\n'
+         << "# HELP edge_decision_latency_seconds Trigger-to-emit decision latency.\n"
+         << "# TYPE edge_decision_latency_seconds histogram\n";
+    for (std::size_t i = 0; i < kDecisionLatencyBucketsSeconds.size(); ++i) {
+        body << "edge_decision_latency_seconds_bucket{le=\""
+             << kDecisionLatencyBucketsSeconds[i] << "\"} " << stats.latency_buckets[i] << '\n';
+    }
+    body << "edge_decision_latency_seconds_bucket{le=\"+Inf\"} " << stats.latency_count << '\n'
+         << "edge_decision_latency_seconds_sum " << stats.latency_sum_seconds << '\n'
+         << "edge_decision_latency_seconds_count " << stats.latency_count << '\n';
+    return HttpResponse{200, "text/plain; version=0.0.4; charset=utf-8", body.str()};
+}
+
 HttpResponse HttpServer::handle(const std::string& method, const std::string& target) const {
     if (method != "GET") {
         return HttpResponse{405, "application/json; charset=utf-8", "{\"error\":\"method not allowed\"}"};
@@ -226,6 +288,7 @@ HttpResponse HttpServer::handle(const std::string& method, const std::string& ta
         return HttpResponse{200, "application/json; charset=utf-8",
                             "{\"ok\":true,\"plc_healthy\":" + std::string(pipeline_.plcHealthy() ? "true" : "false") + "}"};
     }
+    if (path == "/metrics") return metricsResponse();
     if (path == "/api/status") return statusResponse();
     if (path == "/api/results") return resultsResponse(query);
     if (path == "/api/defects") return defectsResponse(query);

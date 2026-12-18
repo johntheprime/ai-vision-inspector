@@ -37,6 +37,7 @@ private:
     HttpResponse statusResponse() const;
     HttpResponse resultsResponse(const std::string& query) const;
     HttpResponse defectsResponse(const std::string& query) const;
+    HttpResponse metricsResponse() const;
 
     const Pipeline& pipeline_;
     std::string host_;

@@ -10,8 +10,13 @@ The edge service listens on port 8080 by default. nginx proxies `/api/` to it an
 | `GET /api/status` | Lifetime counters, uptime, model version, backend names, `shadow_mode`, last decision |
 | `GET /api/results?limit=20` | Newest unit decisions, including defect details |
 | `GET /api/defects?limit=20` | Newest FAIL/UNKNOWN decisions with defect details |
+| `GET /metrics` | Prometheus exposition: decision counters, latency histogram, failure counters, health, mode, model version |
 
-`limit` is clamped to 1–200. All responses are `application/json; charset=utf-8`.
+`limit` is clamped to 1–200. API responses are `application/json; charset=utf-8`; `/metrics` is `text/plain; version=0.0.4; charset=utf-8`.
+
+## Prometheus metrics
+
+`GET /metrics` exposes `edge_units_total{decision="PASS|FAIL|UNKNOWN"}`, `edge_units_per_minute`, `edge_uptime_seconds`, `edge_shadow_mode`, `edge_plc_healthy`, `edge_model_version_info{version="N"}`, counters `edge_plc_errors_total`, `edge_camera_timeouts_total`, `edge_camera_qc_failures_total`, `edge_preprocessing_failures_total`, `edge_inference_failures_total`, `edge_deadline_misses_total`, `edge_journal_failures_total`, `edge_uplink_failures_total`, and the `edge_decision_latency_seconds` histogram (trigger-to-emit, 0.05–2 s buckets plus `+Inf`). The endpoint is intentionally outside `/api/` so a scrape proxy can expose it on the monitoring network.
 
 ## Result object
 
