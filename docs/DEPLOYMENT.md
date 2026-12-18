@@ -67,6 +67,17 @@ signing_key=CHANGE_ME_REVIEW_KEY
 
 Shadow-mode and UNKNOWN units enter the review queue and appear in the dashboard. Dispositions are append-only and HMAC-SHA256 signed; keep `signing_key` secret and provision it per site. Pending counts appear in `/api/status` (`review_pending`) and `/metrics` (`edge_review_pending`).
 
+## MES / eBR export
+
+```ini
+[mes]
+enabled=true
+path=/var/lib/edge-ai/mes_outbox.jsonl
+line_id=LINE-01
+```
+
+The spool is append-only JSONL (`ebr.inspection.v1`); pull records incrementally with `GET /api/mes/records?since=<next_since>&limit=100`.
+
 ## Build
 
 ```bash

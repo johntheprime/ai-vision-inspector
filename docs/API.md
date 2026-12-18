@@ -53,7 +53,7 @@ The edge service listens on port 8080 by default. nginx proxies `/api/` to it an
 - `shadow` is `true` when `decision.shadow_mode=true` ran the unit: the decision was recorded for human disposition, `published_to_plc` is always `false`, and the PLC was never commanded. `/api/status` reports the active mode as `"shadow_mode": true|false`.
 - PASS results have an empty `defects` array. `/api/defects` omits PASS results entirely.
 
-The same `camera`, `defects` and `shadow` fields are written to `journal.jsonl` (the shadow flag is part of the checksum) and, with `database.backend=postgres`, to `inspection_results.camera_id`, `inspection_results.defect_details` (JSONB) and `inspection_results.shadow`.
+The same `camera`, `defects`, `thresholds` and `shadow` fields are written to `journal.jsonl` (thresholds and the shadow flag are part of the checksum) and, with `database.backend=postgres`, to `inspection_results.camera_id`, `inspection_results.defect_details` (JSONB) and `inspection_results.shadow`.
 
 ## MES / eBR export
 

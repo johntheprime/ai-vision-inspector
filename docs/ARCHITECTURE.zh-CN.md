@@ -237,6 +237,7 @@ flowchart LR
 - **归档：** 按 SOP 保留图像与判定记录（留存期为待定项）。
 - **监控：** Prometheus 指标——件/分钟、判定时延 p50/p99、PASS/FAIL/UNKNOWN 占比、异常分数分布、Modbus 错误、相机质检失败、当前模型版本；按产线配置 Grafana 看板与告警规则。边缘侧已在 `GET /metrics`（`HttpServer::metricsResponse`）暴露判定计数、触发到发出延迟直方图、故障计数、`units/min`、健康/模式/模型版本；集中汇总由 `central/` 的 `monitoring.py` 负责。
 - **传输：** 边缘↔中央 RPC 使用 gRPC/protobuf；图像和制品使用 S3 兼容对象存储。本范围不需要 MQTT。
+- **MES / eBR 关联（边缘已实现）：** `MesOutbox` 将每次判定与每次已签名处置追加到仅追加的 `ebr.inspection.v1` 缓冲；`GET /api/mes/records?since=&limit=` 按偏移分页返回，并给出 `next_since` 支持断点续传。inspection 记录带阈值、PLC 回执与影子标志；review 记录通过 `sequence` 关联操作员、签名含义与电子签名。
 
 ---
 
@@ -389,7 +390,7 @@ edge-ai/
 | GxP 电子签名、IQ/OQ/PQ、留存策略落地 | §9 | 未开始 | 仅设计 |
 | 边缘 Prometheus 指标（`GET /metrics`） | §8 | 已实现并验证 | 判定计数、延迟直方图、`units/min`、健康/模式/模型版本；`tests/test_metrics` |
 | HMI 复核队列 / 电子签名处置 | §8、§9 | 已实现并验证 | `ReviewQueue` + `review.jsonl`；`GET/POST /api/review`；HMAC-SHA256 签名；Vue 复核面板；`tests/test_review` |
-| MES 对接（eBR 记录导出） | §8 | 未开始 | 计划：MES 记录导出接口 |
+| MES 对接（eBR 记录导出） | §8 | 已实现并验证 | `MesOutbox` + `GET /api/mes/records`；含阈值与签名的 `ebr.inspection.v1` inspection/review 记录；`tests/test_mes` |
 
 **图例：** "已实现并验证" = 本地构建和测试通过且无需外部 SDK；"代码完成，未用 SDK 编译" = 按公开 SDK API 编写，但需在目标机安装真实 SDK 后验证；"未开始" = 尚无实现。
 

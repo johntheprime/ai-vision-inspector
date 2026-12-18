@@ -390,7 +390,7 @@ This section is the live progress ledger. Update it whenever implementation chan
 | GxP e-signatures, IQ/OQ/PQ, retention enforcement | §9 | Not started | Design only |
 | Edge Prometheus metrics (`GET /metrics`) | §8 | Implemented, verified | Counters, latency histogram, `units/min`, health/mode/model info; `tests/test_metrics` |
 | HMI review queue / e-signed dispositions | §8, §9 | Implemented, verified | `ReviewQueue` + `review.jsonl`; `GET/POST /api/review`; HMAC-SHA256 signature; Vue review panel; `tests/test_review` |
-| MES link (eBR record export) | §8 | Not started | Planned: MES record export interface |
+| MES link (eBR record export) | §8 | Implemented, verified | `MesOutbox` + `GET /api/mes/records`; `ebr.inspection.v1` inspection/review records with thresholds and signatures; `tests/test_mes` |
 
 **Legend:** "verified" = built and tested locally with no external SDK; "code-complete, not SDK-compiled" = written against documented SDK APIs but requires the real SDK on the target machine; "not started" = no implementation.
 

@@ -53,7 +53,7 @@ English version: [API.md](API.md)
 - `shadow` 在 `decision.shadow_mode=true` 时为 `true`：该判定仅记录供人工判定，`published_to_plc` 恒为 `false`，PLC 从未收到指令。`/api/status` 通过 `"shadow_mode": true|false` 报告当前模式。
 - PASS 结果的 `defects` 为空数组；`/api/defects` 完全不包含 PASS。
 
-相同的 `camera`、`defects` 和 `shadow` 字段也会写入 `journal.jsonl`（影子标志参与校验和）；当 `database.backend=postgres` 时写入 `inspection_results.camera_id`、`inspection_results.defect_details`（JSONB）与 `inspection_results.shadow`。
+相同的 `camera`、`defects`、`thresholds` 和 `shadow` 字段也会写入 `journal.jsonl`（阈值与影子标志参与校验和）；当 `database.backend=postgres` 时写入 `inspection_results.camera_id`、`inspection_results.defect_details`（JSONB）与 `inspection_results.shadow`。
 
 ## MES / eBR 导出
 

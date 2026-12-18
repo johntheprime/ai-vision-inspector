@@ -67,6 +67,17 @@ signing_key=CHANGE_ME_REVIEW_KEY
 
 影子模式与 UNKNOWN 单元进入复核队列并显示在看板。处置仅追加且使用 HMAC-SHA256 签名；`signing_key` 必须保密并按现场配置。待复核数量出现在 `/api/status`（`review_pending`）与 `/metrics`（`edge_review_pending`）。
 
+## MES / eBR 导出
+
+```ini
+[mes]
+enabled=true
+path=/var/lib/edge-ai/mes_outbox.jsonl
+line_id=LINE-01
+```
+
+缓冲为仅追加 JSONL（`ebr.inspection.v1`）；使用 `GET /api/mes/records?since=<next_since>&limit=100` 增量拉取。
+
 ## 构建
 
 ```bash
