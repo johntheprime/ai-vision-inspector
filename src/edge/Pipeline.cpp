@@ -81,6 +81,7 @@ UnitResult Pipeline::makeUnknown(const Image& image, const std::string& reason) 
     result.model_version = inference_.modelVersion();
     result.decision = Decision::Unknown;
     result.reason = reason;
+    result.shadow = options_.shadow_mode;
     return result;
 }
 
@@ -133,14 +134,23 @@ void Pipeline::processOne() {
 
     UnitResult result = aggregator_.decide(*image, tiles, scores);
 
-    if (options_.fail_closed && !plc_healthy_.load()) {
-        result = makeUnknown(*image, "PLC heartbeat lost; fail-closed");
-    }
-
     const auto elapsed_ns = nowNs() - image->timestamp_ns;
     const auto deadline_ns = static_cast<std::uint64_t>(options_.decision_timeout_ms) * 1000000ULL;
     if (options_.fail_closed && elapsed_ns > deadline_ns) {
         result = makeUnknown(*image, "decision deadline exceeded; fail-closed");
+    }
+
+    if (options_.shadow_mode) {
+        // Shadow mode: decide and journal for human disposition, but never
+        // command the PLC reject. Vision faults above still become UNKNOWN.
+        result.shadow = true;
+        result.published_to_plc = false;
+        emit(result);
+        return;
+    }
+
+    if (options_.fail_closed && !plc_healthy_.load()) {
+        result = makeUnknown(*image, "PLC heartbeat lost; fail-closed");
     }
 
     auto plc_result = plc_.write(result, options_.decision_timeout_ms);

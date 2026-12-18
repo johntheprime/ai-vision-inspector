@@ -39,6 +39,7 @@ int main() {
     EDGE_CHECK(status.body.find("\"total\":3") != std::string::npos);
     EDGE_CHECK(status.body.find("\"camera\":\"cam\"") != std::string::npos);
     EDGE_CHECK(status.body.find("\"last_decision\":\"PASS\"") != std::string::npos);
+    EDGE_CHECK(status.body.find("\"shadow_mode\":false") != std::string::npos);
 
     const auto results = server.handle("GET", "/api/results?limit=2");
     EDGE_CHECK(results.status == 200);
@@ -46,6 +47,7 @@ int main() {
     EDGE_CHECK(results.body.find("\"sequence\":3") != std::string::npos);
     EDGE_CHECK(results.body.find("\"camera\":\"SIM-CAM-01\"") != std::string::npos);
     EDGE_CHECK(results.body.find("\"defects\":[") != std::string::npos);
+    EDGE_CHECK(results.body.find("\"shadow\":false") != std::string::npos);
 
     const auto defects = server.handle("GET", "/api/defects?limit=5");
     EDGE_CHECK(defects.status == 200);

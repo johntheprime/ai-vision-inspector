@@ -79,6 +79,9 @@ struct UnitResult {
     std::vector<DefectDetail> defect_details;
     std::string reason;
     bool published_to_plc{false};
+    // Shadow mode: the unit was decided and recorded for human disposition,
+    // but no reject decision was sent to the PLC.
+    bool shadow{false};
 };
 
 inline float clamp01(float value) {

@@ -19,6 +19,7 @@ struct PipelineOptions {
     std::uint32_t decision_timeout_ms{500};
     std::uint32_t heartbeat_interval_ms{500};
     bool fail_closed{true};
+    bool shadow_mode{false};
 };
 
 struct PipelineStats {
@@ -53,6 +54,7 @@ public:
     PipelineStats stats() const;
     std::uint32_t unknownCount() const;
     bool plcHealthy() const { return plc_healthy_.load(); }
+    bool shadowMode() const { return options_.shadow_mode; }
 
 private:
     void processOne();

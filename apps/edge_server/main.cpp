@@ -71,6 +71,7 @@ int main(int argc, char** argv) {
         options.decision_timeout_ms = config.plc.decision_timeout_ms;
         options.heartbeat_interval_ms = config.plc.heartbeat_interval_ms;
         options.fail_closed = config.decision.fail_closed;
+        options.shadow_mode = config.decision.shadow_mode;
 
         edge::Pipeline pipeline(*camera, *inference, *plc, *journal, *uplink,
                                 preprocessor, aggregator, options, config.server.recent_limit);

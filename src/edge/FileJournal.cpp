@@ -76,7 +76,7 @@ bool FileJournal::append(const UnitResult& result) {
               << toString(result.decision) << '|'
               << result.confidence << '|' << result.model_version << '|'
               << result.timestamp_ns << '|' << result.reason << '|' << details << '|'
-              << result.published_to_plc;
+              << result.published_to_plc << '|' << result.shadow;
 
     std::ostringstream line;
     line << "{\"sequence\":" << result.sequence
@@ -88,6 +88,7 @@ bool FileJournal::append(const UnitResult& result) {
          << ",\"reason\":\"" << escapeJson(result.reason) << "\""
          << ",\"defects\":" << details
          << ",\"published_to_plc\":" << (result.published_to_plc ? "true" : "false")
+         << ",\"shadow\":" << (result.shadow ? "true" : "false")
          << ",\"checksum\":\"" << std::hex << fnv1a(canonical.str()) << std::dec << "\"}";
 
     std::ofstream output(path_, std::ios::app);

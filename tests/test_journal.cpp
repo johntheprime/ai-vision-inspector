@@ -31,6 +31,7 @@ int main() {
     detail.reason = "contamination at tile 2";
     result.defect_details.push_back(detail);
     result.published_to_plc = true;
+    result.shadow = true;
 
     EDGE_CHECK(journal.append(result));
     journal.close();
@@ -45,6 +46,7 @@ int main() {
     EDGE_CHECK(text.find("\"camera\":\"CAM-07\"") != std::string::npos);
     EDGE_CHECK(text.find("\"model_version\":3") != std::string::npos);
     EDGE_CHECK(text.find("\"defects\":[{\"type\":\"contamination\"") != std::string::npos);
+    EDGE_CHECK(text.find("\"shadow\":true") != std::string::npos);
     EDGE_CHECK(text.find("\"checksum\"") != std::string::npos);
 
     return edge::test::report("test_journal");

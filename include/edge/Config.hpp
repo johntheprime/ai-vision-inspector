@@ -54,6 +54,9 @@ struct EdgeConfig {
         Thresholds thresholds;
         std::uint32_t top_k{3};
         bool fail_closed{true};
+        // Shadow mode decides and journals every unit but never commands the
+        // PLC reject; required until the locked test set and shadow gate pass.
+        bool shadow_mode{false};
     } decision;
 
     struct Runtime {

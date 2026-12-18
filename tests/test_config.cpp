@@ -25,6 +25,7 @@ int main() {
                << "[decision]\n"
                << "threshold_contamination=0.42\n"
                << "fail_closed=false\n"
+               << "shadow_mode=true\n"
                << "[runtime]\n"
                << "run_seconds=2\n";
     }
@@ -42,6 +43,7 @@ int main() {
     EDGE_CHECK(config.plc.retries == 3);
     EDGE_CHECK(config.decision.thresholds.contamination == 0.42f);
     EDGE_CHECK(config.decision.fail_closed == false);
+    EDGE_CHECK(config.decision.shadow_mode == true);
     EDGE_CHECK(config.runtime.run_seconds == 2);
 
     EdgeConfig missing;

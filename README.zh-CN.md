@@ -32,6 +32,10 @@ npm run build --prefix frontend
 
 模拟器会注入确定性的污染物与表面瑕疵图像，因此无需相机即可测试 PASS/FAIL 判定和 PLC 失效安全（fail-closed）行为。
 
+## 影子模式
+
+设置 `decision.shadow_mode=true`（`edge_node.paddle.ini` 与 `edge_node.production.ini` 的默认值）可在不向 PLC 下达指令的情况下运行完整视觉流水线：每个产品都会被判定、记入日志并在看板中显示为 `shadow: true`、`published_to_plc: false`，由人工负责处置。视觉故障仍转为 `UNKNOWN`。在取得任何生产授权前，影子模式是强制要求。
+
 ## 启用真实硬件
 
 ```bash

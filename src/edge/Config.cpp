@@ -149,6 +149,7 @@ bool EdgeConfig::loadFile(const std::string& path, std::string& error) {
         else if (qualified == "decision.threshold_anomaly") { if (!parseFloat(value, decision.thresholds.anomaly, error, qualified)) return false; }
         else if (qualified == "decision.top_k") { if (!parseUInt(value, decision.top_k, error, qualified)) return false; }
         else if (qualified == "decision.fail_closed") { if (!parseBool(value, decision.fail_closed, error, qualified)) return false; }
+        else if (qualified == "decision.shadow_mode") { if (!parseBool(value, decision.shadow_mode, error, qualified)) return false; }
         else if (qualified == "runtime.max_pending") { if (!parseUInt(value, runtime.max_pending, error, qualified)) return false; }
         else if (qualified == "runtime.run_seconds") { if (!parseUInt(value, runtime.run_seconds, error, qualified)) return false; }
         else if (qualified == "runtime.journal_path") runtime.journal_path = value;

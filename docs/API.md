@@ -7,7 +7,7 @@ The edge service listens on port 8080 by default. nginx proxies `/api/` to it an
 | Endpoint | Description |
 |---|---|
 | `GET /api/health` | Liveness and PLC health |
-| `GET /api/status` | Lifetime counters, uptime, model version, backend names, last decision |
+| `GET /api/status` | Lifetime counters, uptime, model version, backend names, `shadow_mode`, last decision |
 | `GET /api/results?limit=20` | Newest unit decisions, including defect details |
 | `GET /api/defects?limit=20` | Newest FAIL/UNKNOWN decisions with defect details |
 
@@ -34,13 +34,15 @@ The edge service listens on port 8080 by default. nginx proxies `/api/` to it an
       "reason": "contamination 0.912 > 0.55 at tile 5 rect=[448,96,224,224]"
     }
   ],
-  "published_to_plc": true
+  "published_to_plc": true,
+  "shadow": false
 }
 ```
 
 - `camera` is the originating frame source. The simulator reports `SIM-CAM-01`; the MVS backend reports `HIK-CAM-<device_index>`. In a multi-camera line this is the field to filter on when asking "which camera caused it".
 - `reason` is the human-readable unit-level explanation. `defects` is the structured breakdown: one entry per failed class (contamination, flaw, anomaly), or a single `system` entry for UNKNOWN results caused by camera, inference, deadline or PLC faults.
 - `tile_index` and `tile_rect` locate the suspicious patch in source pixels. They use the same tiling geometry as `Preprocessor`.
+- `shadow` is `true` when `decision.shadow_mode=true` ran the unit: the decision was recorded for human disposition, `published_to_plc` is always `false`, and the PLC was never commanded. `/api/status` reports the active mode as `"shadow_mode": true|false`.
 - PASS results have an empty `defects` array. `/api/defects` omits PASS results entirely.
 
-The same `camera` and `defects` fields are written to `journal.jsonl` and, with `database.backend=postgres`, to `inspection_results.camera_id` and `inspection_results.defect_details` (JSONB).
+The same `camera`, `defects` and `shadow` fields are written to `journal.jsonl` (the shadow flag is part of the checksum) and, with `database.backend=postgres`, to `inspection_results.camera_id`, `inspection_results.defect_details` (JSONB) and `inspection_results.shadow`.

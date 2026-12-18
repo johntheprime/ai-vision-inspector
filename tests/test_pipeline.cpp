@@ -107,5 +107,36 @@ int main() {
         }
     }
 
+    {
+        // Shadow mode: decide and record every unit, never write the PLC.
+        SimCamera camera(320, 240, 1.0);
+        SimInference inference(1);
+        EDGE_CHECK(inference.load("model", 1));
+        SimPlc plc(500);
+        FileJournal journal("test_pipeline_shadow.jsonl");
+        EDGE_CHECK(journal.open());
+        CountingUplink uplink;
+        Preprocessor preprocessor(96, 80);
+        Aggregator aggregator(Thresholds{0.55f, 0.55f, 0.65f}, 3, 1);
+        PipelineOptions options{500, 10, true, true};
+        EDGE_CHECK(options.shadow_mode);
+
+        Pipeline pipeline(camera, inference, plc, journal, uplink, preprocessor, aggregator, options);
+        EDGE_CHECK(pipeline.initialize());
+        EDGE_CHECK(pipeline.shadowMode());
+        pipeline.runUnits(3);
+        pipeline.stop();
+
+        EDGE_CHECK(pipeline.results().size() == 3);
+        EDGE_CHECK(pipeline.unknownCount() == 0);
+        for (const auto& result : pipeline.results()) {
+            EDGE_CHECK(result.decision == Decision::Fail);
+            EDGE_CHECK(result.shadow);
+            EDGE_CHECK(!result.published_to_plc);
+        }
+        EDGE_CHECK(plc.writes().empty());
+        EDGE_CHECK(uplink.count() == 3);
+    }
+
     return edge::test::report("test_pipeline");
 }

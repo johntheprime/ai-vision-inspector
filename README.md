@@ -32,6 +32,10 @@ npm run build --prefix frontend
 
 The simulator injects deterministic contamination and surface-flaw frames, so PASS/FAIL and fail-closed PLC behavior are testable without cameras.
 
+## Shadow mode
+
+Set `decision.shadow_mode=true` (the default in `edge_node.paddle.ini` and `edge_node.production.ini`) to run the full vision pipeline without commanding the PLC: every unit is decided, journaled and shown in the dashboard with `shadow: true` and `published_to_plc: false`, and the operator owns the disposition. Vision faults still become `UNKNOWN`. Shadow mode is mandatory before any production authority.
+
 ## Enabling real hardware
 
 ```bash

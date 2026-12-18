@@ -4,7 +4,8 @@ import { ref, computed, onMounted, onUnmounted } from 'vue'
 const status = ref({
   total: 0, pass: 0, fail: 0, unknown: 0, pass_rate: 0,
   uptime_s: 0, model_version: 0, camera: '-', inference: '-',
-  plc: '-', plc_healthy: false, last_decision: 'NONE', last_sequence: 0
+  plc: '-', plc_healthy: false, shadow_mode: false,
+  last_decision: 'NONE', last_sequence: 0
 })
 const results = ref([])
 const selected = ref(null)
@@ -79,6 +80,9 @@ function closeDetail() {
         <p class="subtitle">AI 识别系统 / Edge inspection service</p>
       </div>
       <div class="topbar-right">
+        <span v-if="status.shadow_mode" class="shadow-badge" title="影子模式：仅判定并记录，不向 PLC 下发剔除">
+          影子模式
+        </span>
         <span :class="['connection', connected ? 'online' : 'offline']">
           {{ connected ? '已连接' : '连接断开' }}
         </span>
@@ -140,6 +144,12 @@ function closeDetail() {
             <span class="label">最近判定</span>
             <span :class="decisionClass(status.last_decision)">{{ status.last_decision }}</span>
           </div>
+          <div class="health-item">
+            <span class="label">运行模式</span>
+            <span :class="['value-text', status.shadow_mode ? 'unknown-text' : 'pass-text']">
+              {{ status.shadow_mode ? '影子模式（不驱动 PLC 剔除）' : '在线控制' }}
+            </span>
+          </div>
         </div>
       </section>
 
@@ -168,7 +178,7 @@ function closeDetail() {
               <td class="mono">{{ item.camera || '-' }}</td>
               <td class="mono">{{ Number(item.confidence).toFixed(2) }}</td>
               <td class="reason">{{ item.reason }}</td>
-              <td>{{ item.published_to_plc ? '已确认' : '未确认' }}</td>
+              <td>{{ item.shadow ? '影子（未下发）' : (item.published_to_plc ? '已确认' : '未确认') }}</td>
               <td class="mono">{{ formatTime(item.timestamp_ns) }}</td>
               <td><button class="detail-button" @click.stop="showDetail(item)">查看</button></td>
             </tr>
@@ -209,7 +219,12 @@ function closeDetail() {
           </div>
           <div class="detail-row">
             <span class="label">PLC 回执</span>
-            <span>{{ selected.published_to_plc ? '已确认' : '未确认' }}</span>
+            <span v-if="selected.shadow">影子模式，未下发 PLC</span>
+            <span v-else>{{ selected.published_to_plc ? '已确认' : '未确认' }}</span>
+          </div>
+          <div v-if="selected.shadow" class="detail-row">
+            <span class="label">运行模式</span>
+            <span class="unknown-text">影子模式 · 待人工判定</span>
           </div>
         </div>
 

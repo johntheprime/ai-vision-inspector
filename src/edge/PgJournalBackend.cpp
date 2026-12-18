@@ -74,21 +74,22 @@ public:
         const std::string model_version = std::to_string(result.model_version);
         const std::string timestamp = std::to_string(result.timestamp_ns);
         const std::string published = result.published_to_plc ? "t" : "f";
+        const std::string shadow = result.shadow ? "t" : "f";
         const std::string details = defectDetailsJson(result.defect_details);
 
-        const char* values[9] = {
+        const char* values[10] = {
             sequence.c_str(), result.camera_id.c_str(), decision.c_str(),
             confidence.c_str(), model_version.c_str(), timestamp.c_str(),
-            result.reason.c_str(), details.c_str(), published.c_str()
+            result.reason.c_str(), details.c_str(), published.c_str(), shadow.c_str()
         };
 
         auto* outcome = PQexecParams(
             connection_,
             "INSERT INTO inspection_results "
             "(sequence, camera_id, decision, confidence, model_version, timestamp_ns, reason, "
-            "defect_details, published_to_plc) "
-            "VALUES ($1, $2, $3, $4::real, $5, $6, $7, $8::jsonb, $9)",
-            9, nullptr, values, nullptr, nullptr, 0);
+            "defect_details, published_to_plc, shadow) "
+            "VALUES ($1, $2, $3, $4::real, $5, $6, $7, $8::jsonb, $9, $10)",
+            10, nullptr, values, nullptr, nullptr, 0);
 
         const bool ok = PQresultStatus(outcome) == PGRES_COMMAND_OK;
         if (!ok) {

@@ -4,9 +4,9 @@
 
 | | |
 |---|---|
-| Status | In implementation — Phase 2 complete; Phase 3 backends code-complete pending on-site SDK validation; Phase 1 smoke model trained on synthetic captures; Phases 0/4/5 partial |
-| Version | v0.3 (implementation progress tracked in §16) |
-| Date | 2026-12-17 |
+| Status | In implementation — Phase 2 complete incl. shadow mode; Phase 3 backends code-complete pending on-site SDK validation; Phase 1 smoke model trained on synthetic captures; Phases 0/4/5 partial |
+| Version | v0.4 (implementation progress tracked in §16) |
+| Date | 2026-12-18 |
 | Scope | Multi-line food/pharma production inspection, central model management |
 | Decision owner | Production + QA + Controls + Data Science (joint sign-off) |
 
@@ -122,6 +122,8 @@ Boundary rule: the edge node can propose a decision; only the PLC can actuate. T
 9. Central services record an audit event, update fleet metrics, and retain the record under the configured SOP.
 
 If step 6 misses `T_decision` (proposed 500 ms) or the heartbeat goes stale (proposed 2 s), the PLC treats the unit as UNKNOWN → reject + alarm. No silent pass on failure.
+
+**Shadow mode (`decision.shadow_mode=true`):** steps 1–5 and 8–9 run unchanged, but step 6 is skipped — the edge node never writes the PLC decision block and never commands a reject. Each result is journaled and exposed with `shadow=true` and `published_to_plc=false`; the operator reviews every unit (human disposition) and the records become candidate test-set data. Vision faults (camera timeout, quality check, inference failure, deadline) still produce UNKNOWN. Shadow mode is mandatory before any production authority (§11).
 
 ---
 
@@ -356,7 +358,7 @@ As implemented, the camera, inference, PLC, and journal backends are interfaces 
 
 ---
 
-## 16. Implementation status (2026-12-17)
+## 16. Implementation status (2026-12-18)
 
 This section is the live progress ledger. Update it whenever implementation changes the architecture; keep §16 of `ARCHITECTURE.zh-CN.md` in sync.
 
@@ -365,6 +367,7 @@ This section is the live progress ledger. Update it whenever implementation chan
 | Domain types, backend interfaces, config, logger | §5, §7 | Implemented, verified | `include/edge/`; C++17, no external SDK |
 | Tiled preprocessor + hybrid aggregator | §5.2, §5.3 | Implemented, verified | Unit tests cover clean / contaminated / conflict cases |
 | Ordered decision pipeline, fail-closed, heartbeat | §4, §6, §7 | Implemented, verified | UNKNOWN on any fault; no silent PASS |
+| Shadow mode (`decision.shadow_mode`) | §4, §11 | Implemented, verified | Decides and journals with `shadow=true`, never writes the PLC; `/api/status` reports `shadow_mode`; vision faults still UNKNOWN |
 | Sim camera / inference / PLC backends | §5, §6, §7 | Implemented, verified | Deterministic frames; 6/6 CTest green |
 | Continuous `edge_server` + HTTP API + Vue3 dashboard | §3, §7 | Implemented, verified | `/api/health`, `/api/status`, `/api/results`, `/api/defects`; served via nginx config |
 | Per-defect details + camera attribution | §4 step 8, §7 | Implemented, verified | Structured defect records flow through API, file journal, PostgreSQL schema |
@@ -386,4 +389,4 @@ This section is the live progress ledger. Update it whenever implementation chan
 
 **Legend:** "verified" = built and tested locally with no external SDK; "code-complete, not SDK-compiled" = written against documented SDK APIs but requires the real SDK on the target machine; "not started" = no implementation.
 
-**Next actions, in order:** (1) resolve open decisions 1–5 in §13; (2) compile the three SDK backends on the target box, point `models/inspection` at the exported smoke model, and run fault-injection tests for the Modbus ack path; (3) run the synthetic model in shadow mode on one line while collecting a production-representative locked test set, then freeze thresholds; (4) add the central control plane and GxP controls before production authority.
+**Next actions, in order:** (1) resolve open decisions 1–5 in §13; (2) compile the three SDK backends on the target box, point `models/inspection` at the exported smoke model, and run fault-injection tests for the Modbus ack path; (3) run the synthetic model with `shadow_mode=true` on one line while performing human disposition and collecting a production-representative locked test set, then freeze thresholds; (4) add the central control plane and GxP controls before production authority.

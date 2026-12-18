@@ -139,6 +139,7 @@ HttpResponse HttpServer::statusResponse() const {
          << ",\"inference\":\"" << jsonEscape(inference_name_) << "\""
          << ",\"plc\":\"" << jsonEscape(plc_name_) << "\""
          << ",\"plc_healthy\":" << (pipeline_.plcHealthy() ? "true" : "false")
+         << ",\"shadow_mode\":" << (pipeline_.shadowMode() ? "true" : "false")
          << ",\"last_decision\":\"" << (recent.empty() ? "NONE" : toString(recent.front().decision)) << "\""
          << ",\"last_sequence\":" << (recent.empty() ? 0 : recent.front().sequence)
          << "}";
@@ -170,6 +171,7 @@ HttpResponse HttpServer::resultsResponse(const std::string& query) const {
              << ",\"defects\":";
         appendDefects(body, result.defect_details);
         body << ",\"published_to_plc\":" << (result.published_to_plc ? "true" : "false")
+             << ",\"shadow\":" << (result.shadow ? "true" : "false")
              << '}';
     }
     body << ']';
@@ -205,7 +207,7 @@ HttpResponse HttpServer::defectsResponse(const std::string& query) const {
              << ",\"reason\":\"" << jsonEscape(result.reason) << "\""
              << ",\"defects\":";
         appendDefects(body, result.defect_details);
-        body << '}';
+        body << ",\"shadow\":" << (result.shadow ? "true" : "false") << '}';
     }
     body << ']';
     return HttpResponse{200, "application/json; charset=utf-8", body.str()};
