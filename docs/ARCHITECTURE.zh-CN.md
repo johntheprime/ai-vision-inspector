@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| 状态 | 实现进行中 — 阶段 2 已完成（含影子模式、边缘指标与 HMI 复核队列）；阶段 3 各后端代码已完成，待现场 SDK 验证；阶段 1 已在合成采集图上训练出冒烟模型；阶段 0/4/5 推进中 |
-| 版本 | v0.6（实现进度见 §16） |
+| 状态 | 实现进行中 — 阶段 2 已完成；阶段 4 中央控制面与 GxP 管控（模型注册中心、受约束配置、哈希链审计、归档/留存、产线群监控、电子签名 IQ/OQ/PQ）已实现并本地验证；阶段 3 各后端代码已完成，待现场 SDK 验证；阶段 1 已在合成采集图上训练出冒烟模型；阶段 0/5 推进中 |
+| 版本 | v0.7（实现进度见 §16） |
 | 日期 | 2026-12-18 |
 | 范围 | 多产线食品/药品生产检测，中央模型管理 |
 | 决策责任人 | 生产 + 质量保障 + 控制工程 + 数据科学（联合签批） |
@@ -230,13 +230,15 @@ flowchart LR
 
 ## 8. 中央控制面
 
-- **模型注册中心：** 不可变制品，附带版本、训练数据哈希、指标报告和审批元数据。
-- **发布状态：** `DEVELOPED → VALIDATED (e-signed) → SHADOW → CANARY → ACTIVE → DEPRECATED`。边缘节点保留最近两个已批准模型用于回滚。
-- **配置服务：** 每条产线的阈值和 ROI，始终限定在电子签名批准范围内。
-- **审计服务：** 对每次模型发布、阈值变更、覆盖操作和判定发布做追加式、哈希链记录。
-- **归档：** 按 SOP 保留图像与判定记录（留存期为待定项）。
-- **监控：** Prometheus 指标——件/分钟、判定时延 p50/p99、PASS/FAIL/UNKNOWN 占比、异常分数分布、Modbus 错误、相机质检失败、当前模型版本；按产线配置 Grafana 看板与告警规则。边缘侧已在 `GET /metrics`（`HttpServer::metricsResponse`）暴露判定计数、触发到发出延迟直方图、故障计数、`units/min`、健康/模式/模型版本；集中汇总由 `central/` 的 `monitoring.py` 负责。
-- **传输：** 边缘↔中央 RPC 使用 gRPC/protobuf；图像和制品使用 S3 兼容对象存储。本范围不需要 MQTT。
+- **实现：** `central/` 是独立的 Python 3.10+ 服务（标准库 + SQLite），以 HTTP 提供接口，采用局域网范围的 RBAC 请求头（`X-User`、`X-Role`：`operator`、`reviewer`、`qa`、`administrator`）；详见 `docs/CENTRAL.zh-CN.md`。`central/server.py` 提供服务，`central/service.py` 将各模块装配到同一数据库与签名密钥。
+- **模型注册中心：** 不可变制品，附带版本、64 位十六进制产物 SHA-256、训练数据哈希、指标报告和审批元数据。发布状态 `DEVELOPED → VALIDATED（电子签名） → SHADOW → CANARY → ACTIVE → DEPRECATED`；模型激活为 ACTIVE 时自动将原 ACTIVE 版本转为 DEPRECATED，电子签名回滚可恢复到曾生效的版本（保留最近两个候选）。
+- **配置服务：** 每条产线的阈值和 ROI 始终限定在电子签名批准范围内（`PUT /api/v1/lines/{line_id}/bounds`）；越界配置会被拒绝，每次更新递增 `config_version` 并替代旧配置，更新前要求范围签名有效。
+- **审计服务：** 对每次模型注册/发布/回滚、范围/配置变更、归档保留/清理以及验证报告/复核做仅追加、哈希链记录（`central/audit.py`）；不提供修改或删除接口；`GET /api/v1/audit/verify` 可定位首个被篡改事件。
+- **归档：** 内容寻址存储（`central/archive.py`），支持逐记录留存期（默认 365 天）、阻止清理的法务保留、干跑清理预览（`dry_run`）与到期清理；留存期未到或处于法务保留时拒绝手动清理。
+- **监控：** Prometheus 指标——件/分钟、判定时延 p50/p99、PASS/FAIL/UNKNOWN 占比、异常分数分布、Modbus 错误、相机质检失败、当前模型版本。边缘侧已在 `GET /metrics`（`HttpServer::metricsResponse`）暴露。中央接收端点（`POST /api/v1/monitoring/ingest`）解析边缘 Prometheus 文本，由直方图桶推导 p50/p99，评估告警规则（`plc_unhealthy` critical、`latency_p99_high` warning > 0.5 s、`camera_qc_failures` warning、`shadow_mode_active` info），并在 `GET /metrics` 暴露 `central_*` 产线群指标；Grafana 看板部署于其上。
+- **验证生命周期：** `central/validation.py` 在隔离的临时工作区执行 IQ/OQ/PQ 方案（15 项检查），生成可双签名的 `validation.report.v1` 报告，存入中央数据库，并通过 `POST /api/v1/validation/runs` 与 `.../reports/{id}/review` 暴露。
+- **电子签名：** HMAC-SHA256 签名绑定规范化记录、签名人、含义与时间戳，覆盖边缘复核处置（`Sha256.cpp`）及中央状态迁移/范围/配置/验证报告（`central/esign.py`）；`GET /api/v1/verification/esignatures` 扫描全部已存储签名。
+- **传输：** 当前边缘↔中央集成约定为 HTTP/JSON；目标部署以 PostgreSQL 和 S3 兼容对象存储替代本地 SQLite/归档目录，并可将 API 包装为 gRPC/protobuf。本范围不需要 MQTT。边缘到中央的自动推送尚未接线：边缘暴露 `/metrics` 与 MES 缓冲，由推送代理或集成服务转发。
 - **MES / eBR 关联（边缘已实现）：** `MesOutbox` 将每次判定与每次已签名处置追加到仅追加的 `ebr.inspection.v1` 缓冲；`GET /api/mes/records?since=&limit=` 按偏移分页返回，并给出 `next_since` 支持断点续传。inspection 记录带阈值、PLC 回执与影子标志；review 记录通过 `sequence` 关联操作员、签名含义与电子签名。
 
 ---
@@ -245,14 +247,14 @@ flowchart LR
 
 | 要求 | 实现 |
 |---|---|
-| 审计追踪 | 追加式、哈希链、防篡改；应用中不提供删除路径 |
-| 时间同步 | 所有边缘节点与中央服务通过 NTP/PTP 对时到经验证的时间源 |
-| 电子签名 | 模型发布、阈值变更、记录放行必须签名；签名绑定用户、含义、时间戳 |
-| 访问控制 | 基于角色：操作员、复核员、QA、管理员；最小权限 |
+| 审计追踪 | 仅追加、哈希链、防篡改（`central/audit.py`）；无修改/删除接口；校验端点报告首个异常事件 |
+| 时间同步 | 所有边缘节点与中央服务通过 NTP/PTP 对时到经验证的时间源；IQ 检查 UTC 时钟漂移 |
+| 电子签名 | 模型发布/回滚、范围/配置变更、验证执行/复核及记录处置必须签名；HMAC-SHA256 绑定规范化记录 + 签名人 + 含义 + 时间戳（`central/esign.py`、边缘 `Sha256.cpp`） |
+| 访问控制 | 中央 API 基于角色：操作员、复核员、QA、管理员，权限分级；签名人必须与请求用户一致；最小权限 |
 | 数据完整性 | ALCOA+——可归属、清晰、同步、原始、准确、完整、一致、持久、可用 |
 | 记录关联 | 图像 ↔ `sequence_id` ↔ 模型版本 ↔ 阈值 ↔ PLC 应答 ↔ 人工操作 |
-| 验证生命周期 | IQ（安装）、OQ（运行）、PQ（性能）方案，投产前执行并批准 |
-| 备份/恢复 | 经过测试的恢复流程；在存储层强制归档不可变 |
+| 验证生命周期 | `central/validation.py` 实现 IQ（安装）、OQ（运行）、PQ（性能）方案（15 项检查、隔离工作区）；按站点执行并在投产前双签名 |
+| 备份/恢复 | 经过测试的恢复流程；在存储层强制归档不可变；中央 SQLite 数据库 + 归档目录 + 签名密钥一并备份，并通过签名扫描与审计校验确认 |
 
 系统对 PLC 是建议性的，PLC 保留自身已验证的安全逻辑。以这种方式划分验证边界，可使视觉系统的发布周期保持可控。
 
@@ -290,16 +292,16 @@ edge-ai/
 ├── include/edge/                   # 公共头文件：类型、接口、模块、后端
 ├── src/edge/                       # 实现 + 模拟器后端
 ├── apps/edge_inspector/main.cpp    # 可运行的边缘节点入口
-├── tests/                          # CTest 套件（预处理、聚合、流水线、配置、日志、HTTP）
+├── tests/                          # CTest 套件（预处理、聚合、流水线、配置、日志、HTTP、指标、复核、MES）
 ├── frontend/                       # Vue3 + Vite 看板，构建到 dist 并由 nginx 托管
 ├── db/                             # PostgreSQL 表结构
-├── docs/                           # 架构、部署、功能/缺陷申请模板（含中文版）
+├── docs/                           # 架构、部署、API、中央控制面、数据治理、申请模板（含中英文）
 ├── training/                       # 数据审计关口、采集/训练/导出、难负样本、主动学习、冻结/评估
-├── central/                        # 注册中心、配置、审计、归档、监控、电子签名（Python 服务）
-└── deploy/                         # nginx 配置与 nginx + PostgreSQL 的 docker-compose
+├── central/                        # 中央控制面服务（SQLite）：注册中心、受约束配置、审计、归档、监控、电子签名、IQ/OQ/PQ
+└── deploy/                         # nginx 配置、docker-compose、edge_server 与 central 的 systemd 单元
 ```
 
-当前实现中，相机、推理、PLC 与日志后端均为接口，并通过配置选择 `sim`/文件实现；真实的海康威视 MVS、Paddle Inference C++、libmodbus 与 PostgreSQL 后端插入到相同接口之后。模拟相机会生成确定性的污染物与表面瑕疵图像，因此无需硬件即可测试完整的 PASS/FAIL 路径。各组件的当前状态见 §16。`training/` 现包含数据集生成器、果汁包装采集模拟器、自包含的 PP-LCNetV2 实现、训练/导出脚本、目录推理打分器，以及数据治理工具（`data_audit.py`、`mine_hard_negatives.py`、`active_learning.py`、`freeze_evaluate.py`）；本地已有导出的冒烟模型（git 忽略，绝不提交）。
+当前实现中，相机、推理、PLC 与日志后端均为接口，并通过配置选择 `sim`/文件实现；真实的海康威视 MVS、Paddle Inference C++、libmodbus 与 PostgreSQL 后端插入到相同接口之后。模拟相机会生成确定性的污染物与表面瑕疵图像，因此无需硬件即可测试完整的 PASS/FAIL 路径。各组件的当前状态见 §16。`training/` 现包含数据集生成器、果汁包装采集模拟器、自包含的 PP-LCNetV2 实现、训练/导出脚本、目录推理打分器，以及数据治理工具（`data_audit.py`、`mine_hard_negatives.py`、`active_learning.py`、`freeze_evaluate.py`）；本地已有导出的冒烟模型（git 忽略，绝不提交）。`central/` 是仅用标准库的 Python 服务（SQLite），提供带 RBAC 的 HTTP API、HMAC-SHA256 电子签名、哈希链审计、内容寻址归档、产线群监控与 IQ/OQ/PQ 验证器；详见 `docs/CENTRAL.zh-CN.md`。
 
 ---
 
@@ -357,7 +359,7 @@ edge-ai/
 | 4 — GxP 与中央控制面 | 审计链、电子签名、留存、监控、分阶段发布、IQ/OQ/PQ 执行 |
 | 5 — 多产线扩展与 MES 对接 | 通过注册中心激活第二条产线；主动学习循环运行；范围内的 MES 接口 |
 
-**当前进度：** 阶段 2 已完成（模拟器驱动的边缘骨架、HTTP 服务、Vue3 看板、日志）。阶段 3 各后端代码已完成，但需在现场完成 SDK/PLC 验证。合成数据集生成器和果汁包装采集模拟器覆盖了阶段 0 的冒烟测试部分，并已在本地训练导出 PP-LCNetV2 冒烟模型。真实数据审计关口与贴近生产的阶段 1 离线基线尚未开始；合成结果不是验收证据。
+**当前进度：** 阶段 2 已完成（模拟器驱动的边缘骨架、HTTP 服务、Vue3 看板、日志）。阶段 3 各后端代码已完成，但需在现场完成 SDK/PLC 验证。阶段 4 的中央控制面与 GxP 管控已实现并本地验证（`central/`，13 个 Python 测试及 9 个 CTest 套件）；在取得生产授权前仍需按站点执行 IQ/OQ/PQ 并由 QA 会签。合成数据集生成器和果汁包装采集模拟器覆盖了阶段 0 的冒烟测试部分，并已在本地训练导出 PP-LCNetV2 冒烟模型。真实数据审计关口与贴近生产的阶段 1 离线基线尚未开始；合成结果不是验收证据。
 
 ---
 
@@ -371,8 +373,8 @@ edge-ai/
 | 分块预处理 + 混合聚合器 | §5.2、§5.3 | 已实现并验证 | 单元测试覆盖洁净 / 污染 / 冲突场景 |
 | 有序判定流水线、失效安全、心跳 | §4、§6、§7 | 已实现并验证 | 任何故障均产生 `UNKNOWN`；绝无静默 `PASS` |
 | 影子模式（`decision.shadow_mode`） | §4、§11 | 已实现并验证 | 照常判定并记录 `shadow=true`，绝不写 PLC；`/api/status` 报告 `shadow_mode`；视觉故障仍为 UNKNOWN |
-| 模拟相机 / 推理 / PLC 后端 | §5、§6、§7 | 已实现并验证 | 确定性图像；6/6 CTest 通过 |
-| 常驻 `edge_server` + HTTP API + Vue3 看板 | §3、§7 | 已实现并验证 | `/api/health`、`/api/status`、`/api/results`、`/api/defects`；通过 nginx 配置对外服务 |
+| 模拟相机 / 推理 / PLC 后端 | §5、§6、§7 | 已实现并验证 | 确定性图像；9/9 CTest 通过 |
+| 常驻 `edge_server` + HTTP API + Vue3 看板 | §3、§7 | 已实现并验证 | `/api/health`、`/api/status`、`/api/results`、`/api/defects`、`/api/review`、`/api/mes/records`、`/metrics`；通过 nginx 配置对外服务 |
 | 逐缺陷详情 + 相机归属 | §4 步骤 8、§7 | 已实现并验证 | 结构化缺陷记录贯穿 API、文件日志、PostgreSQL 表结构 |
 | 文件日志（哈希链 JSONL） | §7、§9 | 已实现并验证 | 仅追加；每条记录带校验和 |
 | PostgreSQL 日志（`database.backend=postgres`） | §7、§9 | 已实现，编译验证 | libpq 适配器位于 `IJournal` 之后；表结构见 `db/schema.sql` |
@@ -386,12 +388,12 @@ edge-ai/
 | 合成采集图上的冒烟模型 | §2、§5.3、§11 | 已验证，非验收 | 120 单元：33 正确拦截、3 误收、84 正确放行、0 误拒；微小瑕疵与洁净分数重叠 |
 | 锁定测试评估 / 签名阈值冻结 | §2、§11 | 已实现并验证（夹具演练） | `training/freeze_evaluate.py`（`thresholds.freeze.v1`、`locked_evaluation.v1`）、精确 Clopper-Pearson 上界、签名报告；正式签批仍需真实锁定批次 |
 | 数据审计关口、难负样本挖掘、主动学习 | §10 | 已实现并验证 | `training/data_audit.py`、`training/mine_hard_negatives.py`、`training/active_learning.py`；`training/test_governance.py`；合成采集集会被审计关口正确拒绝 |
-| 中央注册中心、配置、审计、归档、监控 | §8 | 未开始 | 仅设计；无 `central/` 代码 |
-| GxP 电子签名、IQ/OQ/PQ、留存策略落地 | §9 | 未开始 | 仅设计 |
+| 中央注册中心、受约束配置、审计、归档、监控 | §8 | 已实现并验证 | `central/`：`registry.py`（分阶段发布/回滚）、`config_service.py`（签名范围）、`audit.py`（哈希链）、`archive.py`（留存/法务保留/干跑）、`monitoring.py`、`server.py`（RBAC HTTP API）；`central/test_central.py`（7 项测试） |
+| GxP 电子签名、IQ/OQ/PQ、留存策略落地 | §9 | 已实现并验证 | `central/esign.py` HMAC-SHA256；`central/validation.py` 15 项 IQ/OQ/PQ 检查与双签名 `validation.report.v1`；`central/verification.py` 跨记录签名扫描；`central/test_validation.py`（6 项测试）；docs/CENTRAL.zh-CN.md |
 | 边缘 Prometheus 指标（`GET /metrics`） | §8 | 已实现并验证 | 判定计数、延迟直方图、`units/min`、健康/模式/模型版本；`tests/test_metrics` |
 | HMI 复核队列 / 电子签名处置 | §8、§9 | 已实现并验证 | `ReviewQueue` + `review.jsonl`；`GET/POST /api/review`；HMAC-SHA256 签名；Vue 复核面板；`tests/test_review` |
 | MES 对接（eBR 记录导出） | §8 | 已实现并验证 | `MesOutbox` + `GET /api/mes/records`；含阈值与签名的 `ebr.inspection.v1` inspection/review 记录；`tests/test_mes` |
 
 **图例：** "已实现并验证" = 本地构建和测试通过且无需外部 SDK；"代码完成，未用 SDK 编译" = 按公开 SDK API 编写，但需在目标机安装真实 SDK 后验证；"未开始" = 尚无实现。
 
-**后续动作（按顺序）：** （1）确定 §13 中待定决策 1–5；（2）在目标机上编译三个 SDK 后端，将 `models/inspection` 指向导出的冒烟模型，并对 Modbus 应答路径做故障注入测试；（3）在单线以 `shadow_mode=true` 运行合成模型，同时进行人工判定并采集贴近生产的锁定测试集，随后冻结阈值；（4）在取得生产授权前补齐中央控制平面与 GxP 管控。
+**后续动作（按顺序）：** （1）确定 §13 中待定决策 1–5；（2）在目标机上编译三个 SDK 后端，将 `models/inspection` 指向导出的冒烟模型，并对 Modbus 应答路径做故障注入测试；（3）在单线以 `shadow_mode=true` 运行合成模型，同时进行人工判定并采集贴近生产的锁定测试集，随后冻结阈值；（4）在目标机上使用站点专属签名密钥执行站点 IQ/OQ/PQ（`python3 -m central.validation run --protocol ALL ...`）并取得独立 QA 复核签名；（5）在取得生产授权前接通边缘到中央的自动指标/归档转发与非本机备份。

@@ -4,8 +4,8 @@
 
 | | |
 |---|---|
-| Status | In implementation — Phase 2 complete incl. shadow mode, edge metrics and HMI review queue; Phase 3 backends code-complete pending on-site SDK validation; Phase 1 smoke model trained on synthetic captures; Phases 0/4/5 in progress |
-| Version | v0.6 (implementation progress tracked in §16) |
+| Status | Implementation — Phase 2 complete; Phase 4 central control plane and GxP controls (model registry, bounded config, hash-chained audit, archive/retention, fleet monitoring, e-signed IQ/OQ/PQ) implemented and locally verified; Phase 3 backends code-complete pending on-site SDK validation; Phase 1 smoke model trained on synthetic captures; Phases 0/5 in progress |
+| Version | v0.7 (implementation progress tracked in §16) |
 | Date | 2026-12-18 |
 | Scope | Multi-line food/pharma production inspection, central model management |
 | Decision owner | Production + QA + Controls + Data Science (joint sign-off) |
@@ -230,13 +230,15 @@ Failure modes are explicit: camera disconnect → line alarm + fail-closed; GPU 
 
 ## 8. Central control plane
 
-- **Model registry:** immutable artifacts with version, training data hash, metrics report, and approval metadata.
-- **Promotion states:** `DEVELOPED → VALIDATED (e-signed) → SHADOW → CANARY → ACTIVE → DEPRECATED`. Edge nodes keep the last two approved models for rollback.
-- **Config service:** per-line thresholds and ROI, always bounded by the e-signed approved range.
-- **Audit service:** append-only, hash-chained records of every model promotion, threshold change, override, and decision release.
-- **Archive:** images + decision records retained under the SOP (retention period is an open decision).
-- **Monitoring:** Prometheus metrics — units/min, decision latency p50/p99, PASS/FAIL/UNKNOWN mix, anomaly-score distribution, Modbus errors, camera QC failures, active model version. Grafana dashboards and alert rules per line. Edge-side exposition is implemented at `GET /metrics` (`HttpServer::metricsResponse`): decision counters, trigger-to-emit latency histogram, failure counters, `units/min`, health, mode and model-version info; central aggregation is part of `central/` (`monitoring.py`).
-- **Transport:** gRPC/protobuf for edge↔central RPC; S3-compatible object storage for images and artifacts. MQTT is not required for this scope.
+- **Implementation:** `central/` is a self-contained Python 3.10+ service (standard library + SQLite) exposed over HTTP with LAN-scope RBAC headers (`X-User`, `X-Role`: `operator`, `reviewer`, `qa`, `administrator`); see `docs/CENTRAL.md`. `central/server.py` serves the API and `central/service.py` wires the modules to one database and signing key.
+- **Model registry:** immutable artifacts with version, 64-hex artifact SHA-256, training data hash, metrics report, and approval metadata. Promotion states `DEVELOPED → VALIDATED (e-signed) → SHADOW → CANARY → ACTIVE → DEPRECATED`; activating a model auto-deprecates the previous ACTIVE version, and e-signed rollback returns to a previously active model (last two kept as candidates).
+- **Config service:** per-line thresholds and ROI bounded by the e-signed approved range (`PUT /api/v1/lines/{line_id}/bounds`); out-of-range configs are rejected, each update increments `config_version` and supersedes the prior config, and updates require a valid bounds signature.
+- **Audit service:** append-only, hash-chained records (`central/audit.py`) of every model registration/promotion/rollback, bounds/config change, archive hold/purge and validation report/review; no update or delete path; `GET /api/v1/audit/verify` detects the first tampered event.
+- **Archive:** content-addressed blob store (`central/archive.py`) with per-record retention (default 365 days), legal hold that blocks purge, dry-run purge preview (`dry_run`), and expiry purge; manual purge is refused while retention is active or a hold is set.
+- **Monitoring:** Prometheus metrics — units/min, decision latency p50/p99, PASS/FAIL/UNKNOWN mix, anomaly-score distribution, Modbus errors, camera QC failures, active model version. Edge exposition is implemented at `GET /metrics` (`HttpServer::metricsResponse`). Central ingest (`POST /api/v1/monitoring/ingest`) parses edge Prometheus text, derives p50/p99 from histogram buckets, evaluates alert rules (`plc_unhealthy` critical, `latency_p99_high` warning > 0.5 s, `camera_qc_failures` warning, `shadow_mode_active` info) and re-exposes fleet metrics at `GET /metrics` (`central_*` series); Grafana dashboards sit on top.
+- **Validation lifecycle:** `central/validation.py` executes IQ/OQ/PQ protocols (15 checks) against isolated temporary workspaces and emits dual-signable `validation.report.v1` reports stored in the central database and exposed via `POST /api/v1/validation/runs` and `.../reports/{id}/review`.
+- **E-signatures:** HMAC-SHA256 signatures binding canonical record, signer, meaning and timestamp for edge review dispositions (`Sha256.cpp`), central transitions/bounds/configs/validation reports (`central/esign.py`); `GET /api/v1/verification/esignatures` scans all stored signatures.
+- **Transport:** the current integration contract is HTTP/JSON between edge and central; the target deployment replaces the local SQLite/archive directory with PostgreSQL and S3-compatible object storage and may wrap the API in gRPC/protobuf. MQTT is not required. Automated edge-to-central push is not wired yet: edges expose `/metrics` and the MES spool; a push agent or integration service relays them.
 - **MES / eBR linkage (implemented at the edge):** `MesOutbox` appends every decision and every signed disposition to an append-only `ebr.inspection.v1` spool; `GET /api/mes/records?since=&limit=` pages records by offset with `next_since` for resumable export. Inspection records carry thresholds, PLC ack and shadow flags; review records link back by `sequence` with operator, meaning and signature.
 
 ---
@@ -245,14 +247,14 @@ Failure modes are explicit: camera disconnect → line alarm + fail-closed; GPU 
 
 | Requirement | Implementation |
 |---|---|
-| Audit trail | Append-only, hash-chained, tamper-evident; no delete path in the application |
-| Time sync | NTP/PTP to a validated time source across all edge nodes and central services |
-| Electronic signatures | Required for model promotion, threshold change, and record release; signature binds user, meaning, timestamp |
-| Access control | Role-based: operator, reviewer, QA, administrator; least privilege |
+| Audit trail | Append-only, hash-chained, tamper-evident (`central/audit.py`); no edit/delete API; verification endpoint reports the first bad event |
+| Time sync | NTP/PTP to a validated time source across all edge nodes and central services; IQ checks UTC clock drift |
+| Electronic signatures | Required for model promotion/rollback, bounds/config change, validation execution/review and record disposition; HMAC-SHA256 over canonical record + signer + meaning + timestamp (`central/esign.py`, edge `Sha256.cpp`) |
+| Access control | Role-based on the central API: operator, reviewer, QA, administrator with scoped permissions; signer must match the requesting user; least privilege |
 | Data integrity | ALCOA+ — attributable, legible, contemporaneous, original, accurate, complete, consistent, enduring, available |
 | Record linkage | Image ↔ `sequence_id` ↔ model version ↔ thresholds ↔ PLC ack ↔ operator action |
-| Validation lifecycle | IQ (installation), OQ (operational), PQ (performance) protocols, executed and approved before production use |
-| Backup/restore | Tested restore procedure; archive immutability enforced at storage layer |
+| Validation lifecycle | IQ (installation), OQ (operational), PQ (performance) protocols implemented in `central/validation.py` (15 checks, isolated workspaces); executed per site and dual-signed before production use |
+| Backup/restore | Tested restore procedure; archive immutability enforced at storage layer; central SQLite DB + archive directory + signing key backed up together and checked by signature scan and audit verify |
 
 The system is advisory to the PLC, which keeps its own validated safety logic. Partitioning the validation boundary this way keeps the vision release cycle tractable.
 
@@ -290,16 +292,16 @@ edge-ai/
 ├── include/edge/                   # public headers: types, interfaces, modules, backends
 ├── src/edge/                       # implementations + simulator backends
 ├── apps/edge_inspector/main.cpp    # runnable edge node entrypoint
-├── tests/                          # CTest suite (preprocessor, aggregator, pipeline, config, journal, HTTP)
+├── tests/                          # CTest suite (preprocessor, aggregator, pipeline, config, journal, HTTP, metrics, review, MES)
 ├── frontend/                       # Vue3 + Vite dashboard, built into dist and served by nginx
 ├── db/                             # PostgreSQL schema
-├── docs/                           # architecture, deployment, feature/bug templates
+├── docs/                           # architecture, deployment, API, central control plane, data governance, request templates
 ├── training/                       # dataset audit gate, capture/training/export, hard negatives, active learning, freeze/evaluate
-├── central/                        # registry, config, audit, archive, monitoring, e-signatures (Python service)
-└── deploy/                         # nginx config and docker-compose for nginx + PostgreSQL
+├── central/                        # central control plane service (SQLite): registry, bounded config, audit, archive, monitoring, e-signatures, IQ/OQ/PQ
+└── deploy/                         # nginx config, docker-compose, systemd units for edge_server and central
 ```
 
-As implemented, the camera, inference, PLC, and journal backends are interfaces with `sim`/file implementations selected by configuration; real Hikvision MVS, Paddle Inference C++, libmodbus, and PostgreSQL backends plug in behind the same interfaces. The simulated camera generates deterministic contamination and surface-flaw frames, so the full PASS/FAIL path is testable without hardware. Current status by component is in §16. `training/` contains the dataset generator, a juice-packaging capture simulator, a self-contained PP-LCNetV2 implementation, the train/export script, a directory inference scorer and the data-governance tools (`data_audit.py`, `mine_hard_negatives.py`, `active_learning.py`, `freeze_evaluate.py`); a real exported smoke model exists locally (git-ignored, never committed).
+As implemented, the camera, inference, PLC, and journal backends are interfaces with `sim`/file implementations selected by configuration; real Hikvision MVS, Paddle Inference C++, libmodbus, and PostgreSQL backends plug in behind the same interfaces. The simulated camera generates deterministic contamination and surface-flaw frames, so the full PASS/FAIL path is testable without hardware. Current status by component is in §16. `training/` contains the dataset generator, a juice-packaging capture simulator, a self-contained PP-LCNetV2 implementation, the train/export script, a directory inference scorer and the data-governance tools (`data_audit.py`, `mine_hard_negatives.py`, `active_learning.py`, `freeze_evaluate.py`); a real exported smoke model exists locally (git-ignored, never committed). `central/` is a standard-library Python service (SQLite) with RBAC HTTP API, HMAC-SHA256 e-signatures, hash-chained audit, content-addressed archive, fleet monitoring and the IQ/OQ/PQ validator; see `docs/CENTRAL.md`.
 
 ---
 
@@ -357,7 +359,7 @@ As implemented, the camera, inference, PLC, and journal backends are interfaces 
 | 4 — GxP and central control plane | Audit trail, e-sign, retention, monitoring, staged rollout, IQ/OQ/PQ executed |
 | 5 — Multi-line scale and MES linkage | Second line activated via registry; active learning loop running; MES interface if in scope |
 
-**Current position:** Phase 2 is complete (simulator-driven edge skeleton, HTTP service, Vue3 dashboard, journal). Phase 3 backends are code-complete but await on-site SDK/PLC validation. A synthetic dataset generator and juice-packaging capture simulator cover the smoke-test part of Phase 0, and a PP-LCNetV2 smoke model was trained and exported locally. The real data audit gate and a production-representative Phase 1 offline baseline are not started; synthetic results are not acceptance evidence.
+**Current position:** Phase 2 is complete (simulator-driven edge skeleton, HTTP service, Vue3 dashboard, journal). Phase 3 backends are code-complete but await on-site SDK/PLC validation. Phase 4's central control plane and GxP controls are implemented and locally verified (`central/`, 13 Python tests plus 9 CTest suites); site IQ/OQ/PQ execution and QA dual signatures are still required before production authority. A synthetic dataset generator and juice-packaging capture simulator cover the smoke-test part of Phase 0, and a PP-LCNetV2 smoke model was trained and exported locally. The real data audit gate and a production-representative Phase 1 offline baseline are not started; synthetic results are not acceptance evidence.
 
 ---
 
@@ -371,8 +373,8 @@ This section is the live progress ledger. Update it whenever implementation chan
 | Tiled preprocessor + hybrid aggregator | §5.2, §5.3 | Implemented, verified | Unit tests cover clean / contaminated / conflict cases |
 | Ordered decision pipeline, fail-closed, heartbeat | §4, §6, §7 | Implemented, verified | UNKNOWN on any fault; no silent PASS |
 | Shadow mode (`decision.shadow_mode`) | §4, §11 | Implemented, verified | Decides and journals with `shadow=true`, never writes the PLC; `/api/status` reports `shadow_mode`; vision faults still UNKNOWN |
-| Sim camera / inference / PLC backends | §5, §6, §7 | Implemented, verified | Deterministic frames; 6/6 CTest green |
-| Continuous `edge_server` + HTTP API + Vue3 dashboard | §3, §7 | Implemented, verified | `/api/health`, `/api/status`, `/api/results`, `/api/defects`; served via nginx config |
+| Sim camera / inference / PLC backends | §5, §6, §7 | Implemented, verified | Deterministic frames; 9/9 CTest green |
+| Continuous `edge_server` + HTTP API + Vue3 dashboard | §3, §7 | Implemented, verified | `/api/health`, `/api/status`, `/api/results`, `/api/defects`, `/api/review`, `/api/mes/records`, `/metrics`; served via nginx config |
 | Per-defect details + camera attribution | §4 step 8, §7 | Implemented, verified | Structured defect records flow through API, file journal, PostgreSQL schema |
 | File journal (hash-chained JSONL) | §7, §9 | Implemented, verified | Append-only; checksum per record |
 | PostgreSQL journal (`database.backend=postgres`) | §7, §9 | Implemented, compile-verified | libpq adapter behind `IJournal`; schema in `db/schema.sql` |
@@ -386,12 +388,12 @@ This section is the live progress ledger. Update it whenever implementation chan
 | Trained smoke model on synthetic captures | §2, §5.3, §11 | Verified, not acceptance | 120 units: 33 true fails, 3 false accepts, 84 true passes, 0 false rejects; tiny flaws overlap clean scores |
 | Locked test evaluation / signed threshold freeze | §2, §11 | Implemented, verified (fixture dry run) | `training/freeze_evaluate.py` (`thresholds.freeze.v1`, `locked_evaluation.v1`), exact Clopper-Pearson upper bound, signed report; production sign-off still requires real locked lots |
 | Data audit gate, hard-negative mining, active learning | §10 | Implemented, verified | `training/data_audit.py`, `training/mine_hard_negatives.py`, `training/active_learning.py`; `training/test_governance.py`; synthetic captures intentionally fail the audit gate |
-| Central registry, config, audit, archive, monitoring | §8 | Not started | Design only; no `central/` code |
-| GxP e-signatures, IQ/OQ/PQ, retention enforcement | §9 | Not started | Design only |
+| Central registry, bounded config, audit, archive, monitoring | §8 | Implemented, verified | `central/`: `registry.py` (staged promotion/rollback), `config_service.py` (signed bounds), `audit.py` (hash chain), `archive.py` (retention/legal hold/dry-run), `monitoring.py`, `server.py` (RBAC HTTP API); `central/test_central.py` (7 tests) |
+| GxP e-signatures, IQ/OQ/PQ, retention enforcement | §9 | Implemented, verified | `central/esign.py` HMAC-SHA256; `central/validation.py` 15 IQ/OQ/PQ checks with dual-signed `validation.report.v1`; `central/verification.py` cross-record signature scan; `central/test_validation.py` (6 tests); docs/CENTRAL.md |
 | Edge Prometheus metrics (`GET /metrics`) | §8 | Implemented, verified | Counters, latency histogram, `units/min`, health/mode/model info; `tests/test_metrics` |
 | HMI review queue / e-signed dispositions | §8, §9 | Implemented, verified | `ReviewQueue` + `review.jsonl`; `GET/POST /api/review`; HMAC-SHA256 signature; Vue review panel; `tests/test_review` |
 | MES link (eBR record export) | §8 | Implemented, verified | `MesOutbox` + `GET /api/mes/records`; `ebr.inspection.v1` inspection/review records with thresholds and signatures; `tests/test_mes` |
 
 **Legend:** "verified" = built and tested locally with no external SDK; "code-complete, not SDK-compiled" = written against documented SDK APIs but requires the real SDK on the target machine; "not started" = no implementation.
 
-**Next actions, in order:** (1) resolve open decisions 1–5 in §13; (2) compile the three SDK backends on the target box, point `models/inspection` at the exported smoke model, and run fault-injection tests for the Modbus ack path; (3) run the synthetic model with `shadow_mode=true` on one line while performing human disposition and collecting a production-representative locked test set, then freeze thresholds; (4) add the central control plane and GxP controls before production authority.
+**Next actions, in order:** (1) resolve open decisions 1–5 in §13; (2) compile the three SDK backends on the target box, point `models/inspection` at the exported smoke model, and run fault-injection tests for the Modbus ack path; (3) run the synthetic model with `shadow_mode=true` on one line while performing human disposition and collecting a production-representative locked test set, then freeze thresholds; (4) execute site IQ/OQ/PQ on the target with a site-specific signing key (`python3 -m central.validation run --protocol ALL ...`) and obtain independent QA review signatures; (5) wire automated edge-to-central metric/archive relay and off-host backup before production authority.
