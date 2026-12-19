@@ -4,7 +4,7 @@
 
 Industrial-grade production-line inspection for food/pharma: triggered industrial cameras capture frames, a C++ edge service runs PaddlePaddle inference locally, and a PLC owns the physical reject. A Vue3 dashboard is served on the LAN through nginx, and decisions are persisted to PostgreSQL.
 
-> Status: Phase 2 scaffold. Simulator backends run end-to-end without hardware; real Hikvision MVS, Paddle Inference C++, and libpq backends are compile-gated until their SDKs are present on the target.
+> Status: Phase 2 scaffold complete. Simulator backends run end-to-end without hardware; real Hikvision MVS, Paddle Inference C++, and libpq backends are compile-gated until their SDKs are present on the target. The central control plane (`central/`) implements the e-signed model registry, bounded line config, hash-chained audit, content-addressed archive with retention, fleet monitoring, and IQ/OQ/PQ validation lifecycle with dual-signed reports.
 
 ## What ships
 
@@ -14,6 +14,7 @@ Industrial-grade production-line inspection for food/pharma: triggered industria
 | `frontend/dist/` | Vue3 LAN dashboard, served by nginx |
 | `deploy/docker-compose.yml` | nginx + PostgreSQL deployment |
 | `db/schema.sql` | Decision and model-registry tables |
+| `central/` | Central control plane: registry, config bounds, audit, archive, monitoring, e-signatures, IQ/OQ/PQ validator (Python 3.10+, stdlib + SQLite) |
 | `build/edge_inspector` | One-shot/bounded CLI used for development and commissioning |
 
 ## Quick start (simulators)
@@ -35,6 +36,23 @@ The simulator injects deterministic contamination and surface-flaw frames, so PA
 ## Shadow mode
 
 Set `decision.shadow_mode=true` (the default in `edge_node.paddle.ini` and `edge_node.production.ini`) to run the full vision pipeline without commanding the PLC: every unit is decided, journaled and shown in the dashboard with `shadow: true` and `published_to_plc: false`, and the operator owns the disposition. Vision faults still become `UNKNOWN`. Shadow mode is mandatory before any production authority.
+
+## Central control plane
+
+```bash
+export CENTRAL_SIGNING_KEY="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
+
+python3 -m central.server --db central/central.db --archive-dir central/archive --port 8090
+curl -H 'X-User: admin1' -H 'X-Role: administrator' http://127.0.0.1:8090/api/v1/models
+
+python3 -m central.validation run --protocol ALL --operator qa1 \
+  --key "$CENTRAL_SIGNING_KEY" --reviewer qa2 --output central_validation.json
+python3 -m central.validation verify central_validation.json --key "$CENTRAL_SIGNING_KEY"
+
+python3 -m unittest central.test_central central.test_validation -v
+```
+
+`central/` implements staged, e-signed model promotion with rollback, per-line configuration bounded by e-signed ranges, a hash-chained audit trail, content-addressed archive records with retention and legal hold, fleet metrics ingest and alerts from edge `/metrics`, and 15 IQ/OQ/PQ checks executed in isolated workspaces with dual signatures. See `docs/CENTRAL.md`.
 
 ## Enabling real hardware
 
@@ -75,9 +93,11 @@ src/edge/      implementations and backend adapters
 tests/         CTest suite
 configs/       example configurations
 frontend/      Vue3 + Vite dashboard
-deploy/        nginx config and docker-compose
+deploy/        nginx config, docker-compose, systemd units (edge_server, central)
 db/            PostgreSQL schema
-docs/          architecture, deployment, request templates
+central/       central control plane service (Python 3.10+, SQLite)
+training/      dataset generator, capture simulator, training/export, governance tools
+docs/          architecture, deployment, API, central control plane, data governance, templates
 ```
 
 ## Safety model
@@ -86,6 +106,6 @@ Vision proposes a decision; the PLC owns all safety interlocks and reject timing
 
 ## Documentation and contributing
 
-See `docs/ARCHITECTURE.md`, `docs/DEPLOYMENT.md`, `docs/API.md`, `docs/DATASET.md`, `docs/DATA_GOVERNANCE.md`, `docs/FEATURE_REQUEST.md`, `docs/BUG_REPORT.md`, and `AGENTS.md`. Each has a Simplified Chinese counterpart with a `.zh-CN.md` suffix.
+See `docs/ARCHITECTURE.md`, `docs/DEPLOYMENT.md`, `docs/API.md`, `docs/CENTRAL.md`, `docs/DATASET.md`, `docs/DATA_GOVERNANCE.md`, `docs/FEATURE_REQUEST.md`, `docs/BUG_REPORT.md`, and `AGENTS.md`. Each has a Simplified Chinese counterpart with a `.zh-CN.md` suffix.
 
 MIT licensed — see `LICENSE`.

@@ -122,3 +122,38 @@ conninfo=host=127.0.0.1 port=5432 dbname=edge_ai user=edge password=edge
 ```
 
 Change the default password before production use. The API continues to read from the in-memory ring buffer; PostgreSQL is the durable audit record.
+
+## Central control plane
+
+The central service (`central/`) needs only Python 3.10+ with the standard library; there is no pip install step. It keeps state in a SQLite database plus a content-addressed archive directory (defaults under `/var/lib/edge-ai`).
+
+1. Create the state directory, secret file, and service:
+
+```bash
+sudo install -d -m 0750 /var/lib/edge-ai/archive
+sudo install -d -m 0750 /etc/edge-ai
+printf 'CENTRAL_SIGNING_KEY=%s\n' "$(python3 -c 'import secrets; print(secrets.token_hex(32))')" \
+  | sudo tee /etc/edge-ai/central.env >/dev/null
+sudo chmod 600 /etc/edge-ai/central.env
+sudo cp deploy/central.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now central
+journalctl -u central -f
+```
+
+`deploy/central.service` reads `CENTRAL_SIGNING_KEY` from `/etc/edge-ai/central.env`, listens on port 8090, and stores the database at `/var/lib/edge-ai/central.db` and archive blobs at `/var/lib/edge-ai/archive`. If no key is configured, the server warns on stderr and uses the development key, which fails IQ. Back up the database, archive directory, and signing key together; without the key, stored signatures cannot be verified.
+
+2. Terminate TLS and authenticate users at a reverse proxy in front of the service. The API trusts `X-User` and `X-Role` headers from that proxy; expose only `/health` and `/metrics` as appropriate for the monitoring network, and never expose `/api/v1/` to untrusted networks directly.
+
+3. Run site qualification and review:
+
+```bash
+python3 -m central.validation run --protocol ALL --operator qa1 --reviewer qa2 \
+  --key "$CENTRAL_SIGNING_KEY" --output /var/lib/edge-ai/validation.json \
+  --db /var/lib/edge-ai/central.db --archive-dir /var/lib/edge-ai/archive
+python3 -m central.validation verify /var/lib/edge-ai/validation.json --key "$CENTRAL_SIGNING_KEY"
+python3 -m central.verification --db /var/lib/edge-ai/central.db \
+  --archive-dir /var/lib/edge-ai/archive --signing-key "$CENTRAL_SIGNING_KEY"
+```
+
+Retention purges are triggered with `POST /api/v1/archive/purge` (use `dry_run: true` first); expired blob files are deleted from disk and marked purged, while blobs under legal hold are skipped. For multi-host or high-availability deployments, map the SQLite schema to PostgreSQL and replace the local archive directory with object storage (see `docs/CENTRAL.md`).

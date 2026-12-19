@@ -80,3 +80,25 @@ English version: [API.md](API.md)
 - 已复核处置不可修改：重复 POST 返回 `409`；未知序号返回 `404`；字段非法返回 `400`。
 - `GET /api/status` 包含 `review_pending`；`/metrics` 暴露 `edge_review_pending` 与 `edge_review_reviewed_total`。
 - 配置键：`[review] enabled`、`path`、`signing_key`（生产环境必须替换默认密钥）。
+
+## 中央控制面 API
+
+中央服务（`python3 -m central.server`）默认监听 8090 端口，提供 `/health`、`/metrics` 与 `/api/v1/*`。每个 `/api/v1/*` 请求都携带 `X-User` 与 `X-Role`（`operator`、`reviewer`、`qa`、`administrator`）；缺少请求头返回 `401`，权限不足返回 `403`。需要电子签名的变更操作必须提供 `meaning`，仅当 `signer` 与 `X-User` 一致时才接受。请求体结构、状态机与验证方案详见 `docs/CENTRAL.zh-CN.md`。
+
+| 端点 | 最低角色 / 权限 | 说明 |
+|---|---|---|
+| `GET /health`、`GET /metrics` | 公开 | 存活检查；产线群 Prometheus 指标（`central_*`） |
+| `GET /api/v1/models`、`GET /api/v1/models/{version}` | read | 模型注册中心、当前生效版本、回滚候选、签名迁移记录 |
+| `POST /api/v1/models` | admin | 注册产物（`version`、64 位十六进制 `artifact_sha256`） |
+| `POST /api/v1/models/{version}/transition` | esign | 电子签名分阶段晋升（`state`、`meaning`） |
+| `POST /api/v1/models/{version}/rollback` | esign | 电子签名回滚到曾生效模型 |
+| `GET /api/v1/lines/{line_id}/config`、`.../config/history` | read | 当前配置及签名有效性；版本历史 |
+| `PUT /api/v1/lines/{line_id}/bounds`、`PUT .../config` | esign | 设置签名批准范围；在范围内更新配置 |
+| `GET/POST /api/v1/archive/records`、`GET /api/v1/archive/blobs/{sha256}` | read | 归档记录列表/写入；块哈希校验 |
+| `POST /api/v1/archive/blobs/{sha256}/legal-hold`、`.../purge`、`POST /api/v1/archive/purge` | admin | 法务保留；单块清理；批量到期清理（支持 `dry_run` 预览） |
+| `POST /api/v1/monitoring/ingest`、`GET /api/v1/monitoring/summary` | read | 接收边缘 Prometheus 文本；各产线最新指标与告警 |
+| `POST /api/v1/validation/runs`、`GET /api/v1/validation/reports`、`POST /api/v1/validation/reports/{report_id}/review` | esign / read | 执行 IQ/OQ/PQ、报告列表、复核人会签 |
+| `GET /api/v1/verification/esignatures` | audit_read | 按产物类型校验全部已存储电子签名 |
+| `GET /api/v1/audit`、`GET /api/v1/audit/verify` | audit_read | 审计事件列表；哈希链校验 |
+
+错误统一返回 `{"error": "..."}`：`400` 校验失败、`401` 未认证、`403` 禁止访问、`404` 资源不存在、`409` 状态冲突。

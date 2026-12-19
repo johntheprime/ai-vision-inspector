@@ -122,3 +122,38 @@ conninfo=host=127.0.0.1 port=5432 dbname=edge_ai user=edge password=edge
 ```
 
 生产环境使用前请修改默认密码。API 仍从内存环形缓冲区读取；PostgreSQL 作为持久化的审计记录。
+
+## 中央控制面
+
+中央服务（`central/`）仅需 Python 3.10+ 标准库，无需 pip 安装。状态保存在 SQLite 数据库与内容寻址归档目录中（默认位于 `/var/lib/edge-ai` 下）。
+
+1. 创建状态目录、密钥文件并启用服务：
+
+```bash
+sudo install -d -m 0750 /var/lib/edge-ai/archive
+sudo install -d -m 0750 /etc/edge-ai
+printf 'CENTRAL_SIGNING_KEY=%s\n' "$(python3 -c 'import secrets; print(secrets.token_hex(32))')" \
+  | sudo tee /etc/edge-ai/central.env >/dev/null
+sudo chmod 600 /etc/edge-ai/central.env
+sudo cp deploy/central.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now central
+journalctl -u central -f
+```
+
+`deploy/central.service` 从 `/etc/edge-ai/central.env` 读取 `CENTRAL_SIGNING_KEY`，监听 8090 端口，数据库位于 `/var/lib/edge-ai/central.db`，归档块位于 `/var/lib/edge-ai/archive`。未配置密钥时服务会在 stderr 输出警告并使用开发密钥，此时 IQ 不会通过。请将数据库、归档目录与签名密钥一并备份；丢失密钥后将无法校验已存储的签名。
+
+2. 在服务前由反向代理终止 TLS 并认证用户。API 信任该代理注入的 `X-User` 与 `X-Role` 请求头；仅按监控网络需要暴露 `/health` 与 `/metrics`，绝不要把 `/api/v1/` 直接暴露给不可信网络。
+
+3. 执行站点验证与复核：
+
+```bash
+python3 -m central.validation run --protocol ALL --operator qa1 --reviewer qa2 \
+  --key "$CENTRAL_SIGNING_KEY" --output /var/lib/edge-ai/validation.json \
+  --db /var/lib/edge-ai/central.db --archive-dir /var/lib/edge-ai/archive
+python3 -m central.validation verify /var/lib/edge-ai/validation.json --key "$CENTRAL_SIGNING_KEY"
+python3 -m central.verification --db /var/lib/edge-ai/central.db \
+  --archive-dir /var/lib/edge-ai/archive --signing-key "$CENTRAL_SIGNING_KEY"
+```
+
+留存清理通过 `POST /api/v1/archive/purge` 触发（建议先传 `dry_run: true`）；到期块文件会从磁盘删除并标记为已清理，处于法务保留的块会被跳过。多主机或高可用部署时，请将 SQLite 表结构映射到 PostgreSQL，并以对象存储替代本地归档目录（参见 `docs/CENTRAL.zh-CN.md`）。

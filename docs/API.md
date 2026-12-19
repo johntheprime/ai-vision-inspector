@@ -80,3 +80,25 @@ Every shadow-mode and UNKNOWN result is enqueued in `ReviewQueue` and persisted 
 - A reviewed disposition is immutable: a second POST returns `409`. Unknown sequence returns `404`; invalid fields return `400`.
 - `GET /api/status` includes `review_pending`; `/metrics` exposes `edge_review_pending` and `edge_review_reviewed_total`.
 - Config keys: `[review] enabled`, `path`, `signing_key` (replace the default key in production).
+
+## Central control plane API
+
+The central service (`python3 -m central.server`) listens on port 8090 by default and exposes `/health`, `/metrics`, and `/api/v1/*`. Every `/api/v1/*` request carries `X-User` and `X-Role` (`operator`, `reviewer`, `qa`, `administrator`); missing headers return `401` and insufficient permissions `403`. E-signed mutations require `meaning` and accept `signer` only when it matches `X-User`. See `docs/CENTRAL.md` for payload schemas, state machines, and the validation protocol.
+
+| Endpoint | Minimum role / permission | Description |
+|---|---|---|
+| `GET /health`, `GET /metrics` | public | Liveness; fleet Prometheus metrics (`central_*`) |
+| `GET /api/v1/models`, `GET /api/v1/models/{version}` | read | Model registry, active version, rollback candidates, signed transitions |
+| `POST /api/v1/models` | admin | Register artifact (`version`, 64-hex `artifact_sha256`) |
+| `POST /api/v1/models/{version}/transition` | esign | E-signed staged promotion (`state`, `meaning`) |
+| `POST /api/v1/models/{version}/rollback` | esign | E-signed rollback to a previously active model |
+| `GET /api/v1/lines/{line_id}/config`, `.../config/history` | read | Active config with signature validity; version history |
+| `PUT /api/v1/lines/{line_id}/bounds`, `PUT .../config` | esign | Set signed bounds; update config within bounds |
+| `GET/POST /api/v1/archive/records`, `GET /api/v1/archive/blobs/{sha256}` | read | List/store content-addressed archive records; verify blob hash |
+| `POST /api/v1/archive/blobs/{sha256}/legal-hold`, `.../purge`, `POST /api/v1/archive/purge` | admin | Legal hold; single purge; bulk expiry purge with `dry_run` preview |
+| `POST /api/v1/monitoring/ingest`, `GET /api/v1/monitoring/summary` | read | Ingest edge Prometheus text; latest per-line metrics and alerts |
+| `POST /api/v1/validation/runs`, `GET /api/v1/validation/reports`, `POST /api/v1/validation/reports/{report_id}/review` | esign / read | Run IQ/OQ/PQ, list reports, reviewer counter-signature |
+| `GET /api/v1/verification/esignatures` | audit_read | Verify all stored e-signatures by artifact kind |
+| `GET /api/v1/audit`, `GET /api/v1/audit/verify` | audit_read | Audit event list; hash-chain verification |
+
+Errors return `{"error": "..."}` with `400` validation failure, `401` unauthenticated, `403` forbidden, `404` missing resource, or `409` state conflict.
